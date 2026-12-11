@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
-import { AgentTask, LiveEvent, ToolItem } from '../types/nexus';
+import { AgentTask, LiveEvent, ToolItem } from '../types/zenith';
 import { StatusBadge } from './StatusBadge';
 import { DataChart } from './DataChart';
 

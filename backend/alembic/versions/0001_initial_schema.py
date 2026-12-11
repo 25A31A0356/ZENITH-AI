@@ -1,4 +1,4 @@
-"""Initial schema creation for NEXUS AI."""
+"""Initial schema creation for ZENITH AI."""
 from alembic import op
 from backend.app.db.models import Base
 

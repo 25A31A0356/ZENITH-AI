@@ -12,7 +12,7 @@ import {
   CanonicalWorkflowNode,
   WorkflowCategory,
   WorkflowRun,
-} from '../types/nexus';
+} from '../types/zenith';
 
 interface Snapshot {
   nodes: Node[];

@@ -1,1 +1,1 @@
-"""NEXUS AI Backend Package."""
+"""ZENITH AI Backend Package."""

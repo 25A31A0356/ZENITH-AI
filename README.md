@@ -1,8 +1,8 @@
-# NEXUS AI — Universal Autonomous Problem Solver
+# ZENITH AI — Universal Autonomous Problem Solver
 
 > **"Understand. Plan. Execute. Verify."**
 
-NEXUS AI is a production-oriented, modular Agentic AI platform that converts natural-language goals into structured, authorized, verifiable multi-step workflows across Research, Coding, Education, Data Analysis, Document Intelligence, Productivity, and Independent Verification.
+ZENITH AI is a production-oriented, modular Agentic AI platform that converts natural-language goals into structured, authorized, verifiable multi-step workflows across Research, Coding, Education, Data Analysis, Document Intelligence, Productivity, and Independent Verification.
 
 ---
 

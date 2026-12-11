@@ -7,7 +7,7 @@ import {
   ModelConfig,
   PermissionPolicy,
   SystemHealth,
-} from '../types/nexus';
+} from '../types/zenith';
 import { StatusBadge } from './StatusBadge';
 
 export const ExecutionHistoryView: React.FC = () => {

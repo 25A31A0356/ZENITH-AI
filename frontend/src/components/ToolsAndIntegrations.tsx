@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Globe, Plug, Plus, RefreshCw, Wrench } from 'lucide-react';
 import { api } from '../api/client';
-import { ToolItem } from '../types/nexus';
+import { ToolItem } from '../types/zenith';
 import { StatusBadge } from './StatusBadge';
 
 export const ToolsAndIntegrationsView: React.FC = () => {

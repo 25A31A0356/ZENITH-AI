@@ -101,7 +101,7 @@ def test_workspace_sandbox_write_read_and_traversal_block(client, auth_headers):
     write_ok = client.post(
         "/api/tools/workspace_file_write/execute",
         headers=auth_headers,
-        json={"arguments": {"path": "phase5/hello.txt", "content": "NEXUS sandbox OK"}, "approved": True},
+        json={"arguments": {"path": "phase5/hello.txt", "content": "ZENITH sandbox OK"}, "approved": True},
     )
     assert write_ok.status_code == 200
     assert write_ok.json()["ok"] is True
@@ -112,7 +112,7 @@ def test_workspace_sandbox_write_read_and_traversal_block(client, auth_headers):
         json={"arguments": {"path": "phase5/hello.txt"}, "approved": True},
     )
     assert read_ok.status_code == 200
-    assert read_ok.json()["content"] == "NEXUS sandbox OK"
+    assert read_ok.json()["content"] == "ZENITH sandbox OK"
 
 
 def test_permission_block_and_dynamic_tool_registration(client, auth_headers):

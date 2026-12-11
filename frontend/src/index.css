@@ -8,11 +8,11 @@
   }
 }
 
-.nexus-surface {
+.zenith-surface {
   background-image: radial-gradient(circle at top right, rgba(255, 255, 255, 0.04), transparent 45%);
 }
 
-html:not(.dark) .nexus-surface {
+html:not(.dark) .zenith-surface {
   background-image: radial-gradient(circle at top right, rgba(0, 0, 0, 0.03), transparent 45%);
 }
 

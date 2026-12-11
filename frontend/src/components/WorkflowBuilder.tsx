@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { useWorkflowStore } from '../store/workflowStore';
-import { ToolItem, WorkflowDefinition, WorkflowPaletteItem } from '../types/nexus';
+import { ToolItem, WorkflowDefinition, WorkflowPaletteItem } from '../types/zenith';
 import { StatusBadge } from './StatusBadge';
 import { DataChart } from './DataChart';
 

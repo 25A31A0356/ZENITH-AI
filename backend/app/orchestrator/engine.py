@@ -1,4 +1,4 @@
-"""Central 11-stage Agent Orchestrator for NEXUS AI."""
+"""Central 11-stage Agent Orchestrator for ZENITH AI."""
 import asyncio
 from datetime import datetime, timezone
 import time

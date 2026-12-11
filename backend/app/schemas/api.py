@@ -1,4 +1,4 @@
-"""Request and response Pydantic schemas for NEXUS AI."""
+"""Request and response Pydantic schemas for ZENITH AI."""
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 

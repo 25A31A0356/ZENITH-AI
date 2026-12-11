@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, getToken, setToken } from './api/client';
-import { AgentTask, LiveEvent, SectionId, User } from './types/nexus';
+import { AgentTask, LiveEvent, SectionId, User } from './types/zenith';
 import { AuthScreen } from './components/AuthScreen';
 import { ChatPanel } from './components/ChatPanel';
 import { ContentStudioView } from './components/ContentStudio';
@@ -180,7 +180,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 nexus-surface flex">
+    <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 zenith-surface flex">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-64 flex-col border-r border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-950/90 backdrop-blur">
         <div className="p-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center gap-3">

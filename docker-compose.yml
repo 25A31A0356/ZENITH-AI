@@ -1,24 +1,24 @@
 services:
   postgres:
     image: pgvector/pgvector:pg16
-    container_name: nexus-postgres
+    container_name: zenith-postgres
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-nexus}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nexus_password}
-      POSTGRES_DB: ${POSTGRES_DB:-nexus_db}
+      POSTGRES_USER: ${POSTGRES_USER:-zenith}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-zenith_password}
+      POSTGRES_DB: ${POSTGRES_DB:-zenith_db}
     ports:
       - "5432:5432"
     volumes:
-      - nexus_pgdata:/var/lib/postgresql/data
+      - zenith_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nexus} -d ${POSTGRES_DB:-nexus_db}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-zenith} -d ${POSTGRES_DB:-zenith_db}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   redis:
     image: redis:7-alpine
-    container_name: nexus-redis
+    container_name: zenith-redis
     profiles: ["cache"]
     ports:
       - "6379:6379"
@@ -27,7 +27,7 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    container_name: nexus-backend
+    container_name: zenith-backend
     depends_on:
       postgres:
         condition: service_healthy
@@ -36,7 +36,7 @@ services:
       APP_ENV: ${APP_ENV:-production}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-this-in-production-use-32-plus-char-random-secret}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-nexus}:${POSTGRES_PASSWORD:-nexus_password}@postgres:5432/${POSTGRES_DB:-nexus_db}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-zenith}:${POSTGRES_PASSWORD:-zenith_password}@postgres:5432/${POSTGRES_DB:-zenith_db}
       DEFAULT_LLM_PROVIDER: ${DEFAULT_LLM_PROVIDER:-local}
       DEFAULT_LLM_MODEL: ${DEFAULT_LLM_MODEL:-zenith-deterministic-v1}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
@@ -52,20 +52,20 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - nexus_uploads:/app/backend/storage/uploads
-      - nexus_sandbox:/app/backend/workspace_sandbox
+      - zenith_uploads:/app/backend/storage/uploads
+      - zenith_sandbox:/app/backend/workspace_sandbox
 
   frontend:
     build:
       context: .
       dockerfile: frontend/Dockerfile
-    container_name: nexus-frontend
+    container_name: zenith-frontend
     depends_on:
       - backend
     ports:
       - "5173:80"
 
 volumes:
-  nexus_pgdata:
-  nexus_uploads:
-  nexus_sandbox:
+  zenith_pgdata:
+  zenith_uploads:
+  zenith_sandbox:

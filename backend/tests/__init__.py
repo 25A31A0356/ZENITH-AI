@@ -1,1 +1,1 @@
-"""NEXUS AI Test Suite."""
+"""ZENITH AI Test Suite."""

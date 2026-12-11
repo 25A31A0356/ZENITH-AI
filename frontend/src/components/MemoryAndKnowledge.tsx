@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Database, FileUp, Search, ShieldAlert, Trash2 } from 'lucide-react';
 import { api } from '../api/client';
-import { KnowledgeHit, MemoryRecord, UploadedDoc } from '../types/nexus';
+import { KnowledgeHit, MemoryRecord, UploadedDoc } from '../types/zenith';
 
 export const MemoryManagerView: React.FC = () => {
   const [memories, setMemories] = useState<MemoryRecord[]>([]);

@@ -23,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
-import { AgentTask, ChatMessage, Conversation, LiveEvent, UploadedDoc } from '../types/nexus';
+import { AgentTask, ChatMessage, Conversation, LiveEvent, UploadedDoc } from '../types/zenith';
 import { StatusBadge } from './StatusBadge';
 import { DataChart } from './DataChart';
 import {

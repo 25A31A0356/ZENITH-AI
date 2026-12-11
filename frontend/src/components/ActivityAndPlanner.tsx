@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Activity, Check, Play, Plus, RefreshCw, Square, X } from 'lucide-react';
 import { api } from '../api/client';
-import { AgentTask, LiveEvent } from '../types/nexus';
+import { AgentTask, LiveEvent } from '../types/zenith';
 import { StatusBadge } from './StatusBadge';
 
 export const AgentActivityView: React.FC<{

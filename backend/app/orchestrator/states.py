@@ -1,4 +1,4 @@
-"""Explicit execution states, pipeline stages, and transition rules for NEXUS AI."""
+"""Explicit execution states, pipeline stages, and transition rules for ZENITH AI."""
 from enum import Enum
 from typing import Dict, Set
 
