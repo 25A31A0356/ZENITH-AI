@@ -1,0 +1,31 @@
+{
+  "name": "ZENITH AI — Full-Stack Workspace",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.13-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "22"
+    }
+  },
+  "forwardPorts": [5173, 8000],
+  "portsAttributes": {
+    "5173": {
+      "label": "ZENITH AI Web Dashboard",
+      "onAutoForward": "openBrowser"
+    },
+    "8000": {
+      "label": "ZENITH AI FastAPI Backend",
+      "onAutoForward": "notify"
+    }
+  },
+  "postCreateCommand": "python -m pip install --upgrade pip && pip install -r backend/requirements.txt && cp -n .env.example .env || true && alembic -c backend/alembic.ini upgrade head && cd frontend && npm ci",
+  "postStartCommand": "chmod +x .devcontainer/start-zenith.sh",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "dbaeumer.vscode-eslint",
+        "bradlc.vscode-tailwindcss"
+      ]
+    }
+  }
+}

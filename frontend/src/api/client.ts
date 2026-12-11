@@ -1,0 +1,167 @@
+const API_BASE = (import.meta as any).env?.VITE_API_BASE || '';
+
+export function getToken(): string | null {
+  return localStorage.getItem('zenith_token') || localStorage.getItem('nexus_token');
+}
+
+export function setToken(token: string | null): void {
+  if (token) {
+    localStorage.setItem('zenith_token', token);
+  } else {
+    localStorage.removeItem('zenith_token');
+    localStorage.removeItem('nexus_token');
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getToken();
+  const headers = new Headers(init.headers || {});
+  if (!headers.has('Content-Type') && !(init.body instanceof FormData)) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  const resp = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  if (!resp.ok) {
+    let detail = `Request failed (${resp.status})`;
+    try {
+      const data = await resp.json();
+      if (data?.detail) detail = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
+    } catch {
+      // ignore non-json error bodies
+    }
+    throw new Error(detail);
+  }
+  return resp.json() as Promise<T>;
+}
+
+export const api = {
+  // Auth
+  login: (email: string, password: string) =>
+    request<{ access_token: string; user: any }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
+  register: (email: string, full_name: string, password: string) =>
+    request<{ access_token: string; user: any }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email, full_name, password }),
+    }),
+  me: () => request<any>('/api/auth/me'),
+
+  // Chat & Conversations
+  listConversations: () => request<{ conversations: any[] }>('/api/conversations'),
+  getMessages: (convId: string) => request<{ conversation: any; messages: any[] }>(`/api/conversations/${convId}/messages`),
+  chat: (payload: {
+    message: string;
+    conversation_id?: string | null;
+    run_as_agent?: boolean;
+    background?: boolean;
+    document_ids?: string[];
+  }) => request<any>('/api/chat', { method: 'POST', body: JSON.stringify(payload) }),
+
+  // Agent Orchestrator
+  listAgents: () => request<{ agents: Array<{ name: string; description: string }> }>('/api/agent/agents'),
+  previewPlan: (payload: { goal: string; document_ids?: string[]; execution_mode?: string }) =>
+    request<any>('/api/agent/plan', { method: 'POST', body: JSON.stringify(payload) }),
+  runTask: (payload: {
+    goal: string;
+    conversation_id?: string | null;
+    document_ids?: string[];
+    execution_mode?: string;
+    execute_immediately?: boolean;
+    background?: boolean;
+    plan_override?: any[];
+  }) => request<any>('/api/agent/run', { method: 'POST', body: JSON.stringify(payload) }),
+  executeTask: (taskId: string) => request<any>(`/api/agent/tasks/${taskId}/execute`, { method: 'POST' }),
+  listTasks: () => request<{ tasks: any[] }>('/api/agent/tasks'),
+  getTask: (taskId: string) => request<any>(`/api/agent/tasks/${taskId}`),
+  approveTask: (taskId: string, decision: 'approve' | 'reject', decision_note = '', approval_id?: string) =>
+    request<any>(`/api/agent/tasks/${taskId}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ decision, decision_note, approval_id }),
+    }),
+  cancelTask: (taskId: string) => request<any>(`/api/agent/tasks/${taskId}/cancel`, { method: 'POST' }),
+
+  // Tools
+  listTools: () => request<{ tools: any[] }>('/api/tools'),
+  connectTool: (payload: { tool_id: string; endpoint_url?: string | null; use_simulated?: boolean }) =>
+    request<any>('/api/tools/connect', { method: 'POST', body: JSON.stringify(payload) }),
+  registerTool: (payload: any) =>
+    request<any>('/api/tools/register', { method: 'POST', body: JSON.stringify(payload) }),
+  discoverMcp: (server_url: string, auto_register = false) =>
+    request<any>('/api/tools/mcp/discover', {
+      method: 'POST',
+      body: JSON.stringify({ server_url, auto_register }),
+    }),
+  startGoogleOAuth: (service: 'youtube' | 'gmail' | 'calendar') =>
+    request<{ auth_url: string; redirect_uri: string }>(`/api/tools/oauth/google/start?service=${service}`),
+
+  // Memory & Files
+  listMemory: (layer?: string, query?: string) => {
+    const params = new URLSearchParams();
+    if (layer) params.set('layer', layer);
+    if (query) params.set('query', query);
+    const qs = params.toString();
+    return request<{ memories: any[] }>(`/api/memory${qs ? `?${qs}` : ''}`);
+  },
+  createMemory: (payload: any) => request<any>('/api/memory', { method: 'POST', body: JSON.stringify(payload) }),
+  updateMemory: (id: string, payload: any) =>
+    request<any>(`/api/memory/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteMemory: (id: string) => request<any>(`/api/memory/${id}`, { method: 'DELETE' }),
+  uploadFile: (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return request<{ document: any }>('/api/files/upload', { method: 'POST', body: fd });
+  },
+  listFiles: () => request<{ files: any[] }>('/api/files'),
+  deleteFile: (docId: string) => request<any>(`/api/files/${docId}`, { method: 'DELETE' }),
+  searchKnowledge: (query: string, document_ids: string[] = [], top_k = 5) =>
+    request<{ results: any[]; security_note: string }>('/api/knowledge/search', {
+      method: 'POST',
+      body: JSON.stringify({ query, document_ids, top_k }),
+    }),
+
+  // Models, Permissions, Health, Logs
+  listModels: () => request<{ models: any[] }>('/api/models'),
+  updateModel: (payload: any) => request<any>('/api/models', { method: 'PUT', body: JSON.stringify(payload) }),
+  testModel: (payload: any) => request<any>('/api/models/test', { method: 'POST', body: JSON.stringify(payload) }),
+  listPermissions: () => request<{ policies: any[]; approvals: any[] }>('/api/permissions'),
+  updatePermission: (level: string, payload: any) =>
+    request<any>(`/api/permissions/${level}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  listExecutions: () => request<{ logs: any[] }>('/api/executions'),
+  getHealth: () => request<any>('/api/system/health'),
+
+  // Visual Workflows
+  getWorkflowCatalog: () => request<{ node_palette: any[]; templates: any[] }>('/api/workflows/catalog'),
+  listWorkflows: () => request<{ workflows: any[] }>('/api/workflows'),
+  getWorkflow: (id: string) => request<any>(`/api/workflows/${id}`),
+  createWorkflow: (payload: any) =>
+    request<any>('/api/workflows', { method: 'POST', body: JSON.stringify(payload) }),
+  updateWorkflow: (id: string, payload: any) =>
+    request<any>(`/api/workflows/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteWorkflow: (id: string) =>
+    request<any>(`/api/workflows/${id}`, { method: 'DELETE' }),
+  duplicateWorkflow: (id: string) =>
+    request<any>(`/api/workflows/${id}/duplicate`, { method: 'POST' }),
+  validateWorkflow: (id: string) =>
+    request<any>(`/api/workflows/${id}/validate`, { method: 'POST' }),
+  generateWorkflow: (prompt: string, save_workflow = false, name?: string) =>
+    request<any>('/api/workflows/generate', {
+      method: 'POST',
+      body: JSON.stringify({ prompt, save_workflow, name }),
+    }),
+  runWorkflow: (id: string, initial_input: Record<string, any> = {}, background = false) =>
+    request<any>(`/api/workflows/${id}/run`, {
+      method: 'POST',
+      body: JSON.stringify({ initial_input, background }),
+    }),
+  getWorkflowRun: (runId: string) => request<any>(`/api/workflows/runs/${runId}`),
+  approveWorkflowRun: (runId: string, decision: 'approve' | 'reject', decision_note = '') =>
+    request<any>(`/api/workflows/runs/${runId}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ decision, decision_note }),
+    }),
+};
