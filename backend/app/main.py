@@ -2,9 +2,10 @@
 import asyncio
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from backend.app.api.agent import router as agent_router
 from backend.app.api.auth import router as auth_router
@@ -15,7 +16,7 @@ from backend.app.api.permissions import router as permissions_router
 from backend.app.api.system import router as system_router
 from backend.app.api.tools import router as tools_router
 from backend.app.api.workflows import router as workflows_router
-from backend.app.config import settings
+from backend.app.config import ROOT_DIR, settings
 from backend.app.core.events import event_bus
 from backend.app.db.models import utcnow
 from backend.app.db.session import init_db
@@ -94,3 +95,21 @@ async def ws_events(websocket: WebSocket):
         pass
     finally:
         event_bus.unsubscribe(q)
+
+
+FRONTEND_DIST_DIR = ROOT_DIR / "frontend" / "dist"
+if (FRONTEND_DIST_DIR / "index.html").is_file():
+    _assets_dir = FRONTEND_DIST_DIR / "assets"
+    if _assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(_assets_dir)), name="frontend-assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_spa(full_path: str):
+        if full_path in ("api", "ws") or full_path.startswith(("api/", "ws/")):
+            raise HTTPException(status_code=404, detail="Not Found")
+        dist_root = FRONTEND_DIST_DIR.resolve()
+        if full_path:
+            candidate = (dist_root / full_path).resolve()
+            if dist_root in candidate.parents and candidate.is_file():
+                return FileResponse(candidate)
+        return FileResponse(dist_root / "index.html")

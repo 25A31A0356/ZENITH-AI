@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: zenith-ai
+    runtime: python
+    plan: free
+    buildCommand: pip install --upgrade pip && pip install -r backend/requirements.txt && cd frontend && npm ci && npm run build
+    startCommand: alembic -c backend/alembic.ini upgrade head && uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/system/health
+    envVars:
+      - key: APP_NAME
+        value: ZENITH AI
+      - key: APP_ENV
+        value: production
+      - key: CORS_ORIGINS
+        value: https://25a31a0356.github.io
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: DEFAULT_LLM_PROVIDER
+        value: local
+      - key: DEFAULT_LLM_MODEL
+        value: zenith-deterministic-v1
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false

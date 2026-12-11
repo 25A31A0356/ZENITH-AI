@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     app_tagline: str = "Understand. Plan. Execute. Verify."
     app_env: str = "development"
     app_version: str = "1.0.0"
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,https://25a31a0356.github.io"
 
     # Security & JWT
     jwt_secret_key: str = "dev-local-nexus-secret-change-in-production-min-32-chars"

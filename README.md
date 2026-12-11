@@ -155,7 +155,9 @@ External integrations remain explicitly `disconnected` until credentials/endpoin
 
 ---
 
-## GitHub Actions CI & GitHub Codespaces
+## GitHub Pages, Render Full-Stack Deploy, CI & Codespaces
 
-- **Automated CI (`.github/workflows/ci.yml`)**: Every push and pull request to `main` runs Alembic migrations + `pytest -v` (`36+` backend tests) and `npm ci && npm run build && npm test` (`tsc`, `vite build`, `vitest`).
-- **Run Full-Stack Directly in GitHub Codespaces (`.devcontainer/`)**: Click **Code -> Codespaces -> Create codespace on main**, then run `./.devcontainer/start-zenith.sh` to start both FastAPI (`:8000`) and Vite React (`:5173`) with automatic port forwarding. *(Static GitHub Pages alone cannot execute the Python/FastAPI backend.)*
+- **GitHub Pages UI ([pages.yml](.github/workflows/pages.yml)):** Deploys the static React UI to `https://25a31a0356.github.io/ZENITH-AI/`. Since GitHub Pages cannot run Python/FastAPI, connect a live backend URL (Render or Cloudflare Quick Tunnel) via **Backend Server URL** on the sign-in card or append `?backend=https://your-backend-url`.
+- **Permanent Full-Stack Cloud Hosting ([render.yaml](render.yaml)):** Connect `https://github.com/25A31A0356/ZENITH-AI` as a Render Blueprint to serve both FastAPI + built React UI together on one HTTPS URL. *(For persistent data across free-tier restarts, set `DATABASE_URL` to a PostgreSQL database.)*
+- **1-Click GitHub Codespaces (`.devcontainer/`):** Open `https://codespaces.new/25A31A0356/ZENITH-AI` and run `./.devcontainer/start-zenith.sh` to launch both FastAPI (`:8000`) and Vite (`:5173`) in the browser.
+- **Automated CI ([ci.yml](.github/workflows/ci.yml)):** Every push and pull request to `main` runs Alembic migrations + `python -m pytest -v` (`36` backend tests) and `npm ci && npm run build && npm test` (`tsc`, `vite build`, `vitest`).

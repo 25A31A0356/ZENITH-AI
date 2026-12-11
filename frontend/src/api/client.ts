@@ -1,4 +1,58 @@
-const API_BASE = (import.meta as any).env?.VITE_API_BASE || '';
+const API_BASE_STORAGE_KEY = 'zenith_api_base';
+
+function normalizeBaseUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  const parsed = new URL(trimmed);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Backend URL must start with http:// or https://');
+  }
+  return parsed.origin;
+}
+
+function hydrateApiBaseFromQuery(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qBackend = params.get('backend');
+    if (qBackend) {
+      const normalized = normalizeBaseUrl(qBackend);
+      if (normalized) {
+        localStorage.setItem(API_BASE_STORAGE_KEY, normalized);
+      }
+      params.delete('backend');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+  } catch {
+    // ignore malformed query URL
+  }
+}
+
+hydrateApiBaseFromQuery();
+
+export function isStaticPagesHost(): boolean {
+  return typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io');
+}
+
+export function getApiBase(): string {
+  const stored = typeof window !== 'undefined' ? localStorage.getItem(API_BASE_STORAGE_KEY) : null;
+  if (stored) return stored.replace(/\/+$/, '');
+  return ((import.meta as any).env?.VITE_API_BASE || '').replace(/\/+$/, '');
+}
+
+export function setApiBase(url: string): string {
+  const normalized = normalizeBaseUrl(url);
+  if (typeof window !== 'undefined') {
+    if (normalized) {
+      localStorage.setItem(API_BASE_STORAGE_KEY, normalized);
+    } else {
+      localStorage.removeItem(API_BASE_STORAGE_KEY);
+    }
+  }
+  return normalized;
+}
 
 export function getToken(): string | null {
   return localStorage.getItem('zenith_token') || localStorage.getItem('nexus_token');
@@ -14,6 +68,12 @@ export function setToken(token: string | null): void {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const apiBase = getApiBase();
+  if (isStaticPagesHost() && !apiBase) {
+    throw new Error(
+      'GitHub Pages hosts only the UI. Enter your live ZENITH AI Backend URL (Render / Cloudflare Tunnel) in Backend Server settings below.'
+    );
+  }
   const token = getToken();
   const headers = new Headers(init.headers || {});
   if (!headers.has('Content-Type') && !(init.body instanceof FormData)) {
@@ -23,7 +83,16 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const resp = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  let resp: Response;
+  try {
+    resp = await fetch(`${apiBase}${path}`, { ...init, headers });
+  } catch {
+    throw new Error(
+      apiBase
+        ? `Could not reach backend at ${apiBase}. Check that the server is running and CORS allows ${window.location.origin}.`
+        : 'Could not reach backend API server.'
+    );
+  }
   if (!resp.ok) {
     let detail = `Request failed (${resp.status})`;
     try {
@@ -34,7 +103,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
     throw new Error(detail);
   }
-  return resp.json() as Promise<T>;
+  const ct = resp.headers.get('content-type') || '';
+  if (ct.includes('text/html')) {
+    throw new Error('Received HTML instead of JSON API data. Configure Backend Server URL.');
+  }
+  try {
+    return (await resp.json()) as T;
+  } catch {
+    throw new Error('Invalid JSON response from backend. Verify your Backend Server URL.');
+  }
 }
 
 export const api = {

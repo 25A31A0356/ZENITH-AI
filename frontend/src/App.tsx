@@ -18,7 +18,7 @@ import {
   Workflow as WorkflowIcon,
   X,
 } from 'lucide-react';
-import { api, getToken, setToken } from './api/client';
+import { api, getApiBase, getToken, setToken } from './api/client';
 import { AgentTask, LiveEvent, SectionId, User } from './types/zenith';
 import { AuthScreen } from './components/AuthScreen';
 import { ChatPanel } from './components/ChatPanel';
@@ -86,7 +86,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!user || typeof EventSource === 'undefined') return;
-    const es = new EventSource('/api/events/stream');
+    const es = new EventSource(`${getApiBase()}/api/events/stream`);
     es.onopen = () => setSseConnected(true);
     es.onerror = () => setSseConnected(false);
 

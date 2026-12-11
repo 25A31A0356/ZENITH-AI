@@ -19,6 +19,9 @@ describe('ZENITH AI Frontend Components', () => {
     fireEvent.click(fillBtn);
     const emailInput = screen.getByPlaceholderText('operator@zenith.ai') as HTMLInputElement;
     expect(emailInput.value).toBe('demo@zenith.ai');
+    const backendToggle = screen.getByRole('button', { name: /Backend Server URL/i });
+    fireEvent.click(backendToggle);
+    expect(screen.getByPlaceholderText(/onrender\.com/i)).toBeInTheDocument();
   });
 
   it('renders simplified chatbox with starter prompts, Add File, and all 10 sections', async () => {

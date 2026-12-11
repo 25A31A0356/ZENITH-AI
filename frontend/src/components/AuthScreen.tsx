@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { ShieldCheck, ArrowRight } from 'lucide-react';
-import { api, setToken } from '../api/client';
+import { ShieldCheck, ArrowRight, Server } from 'lucide-react';
+import { api, getApiBase, isStaticPagesHost, setApiBase, setToken } from '../api/client';
 import { User } from '../types/zenith';
 
 interface AuthScreenProps {
@@ -14,6 +14,27 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const needsRemoteBackend = isStaticPagesHost() && !getApiBase();
+  const [showBackendConfig, setShowBackendConfig] = useState(needsRemoteBackend);
+  const [backendUrlInput, setBackendUrlInput] = useState(() => getApiBase());
+  const [backendNotice, setBackendNotice] = useState('');
+
+  const handleSaveBackendUrl = async () => {
+    setError('');
+    setBackendNotice('');
+    try {
+      const saved = setApiBase(backendUrlInput);
+      setBackendUrlInput(saved);
+      if (!saved) {
+        setBackendNotice('Using same-origin /api proxy.');
+        return;
+      }
+      const h = await api.getHealth();
+      setBackendNotice(`Connected to ${h.app_name} (${h.status}).`);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to connect to backend URL');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,14 +186,62 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
             <span className="flex items-center gap-1.5">
               <ShieldCheck className="h-3.5 w-3.5" /> JWT Session Protected
             </span>
-            <button
-              type="button"
-              onClick={fillDemo}
-              className="underline hover:text-zinc-900 dark:hover:text-zinc-200"
-            >
-              Fill Demo Operator
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={fillDemo}
+                className="underline hover:text-zinc-900 dark:hover:text-zinc-200"
+              >
+                Fill Demo Operator
+              </button>
+            </div>
+            <div className="pt-1 flex items-center justify-between text-[11px] text-zinc-500">
+              <button
+                type="button"
+                onClick={() => setShowBackendConfig((v) => !v)}
+                className="inline-flex items-center gap-1 underline hover:text-zinc-900 dark:hover:text-zinc-200"
+              >
+                <Server className="h-3 w-3" />
+                {getApiBase() ? `Backend: ${getApiBase()}` : 'Backend Server URL'}
+              </button>
+              {isStaticPagesHost() && (
+                <a
+                  href="https://codespaces.new/25A31A0356/ZENITH-AI"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline hover:text-zinc-900 dark:hover:text-zinc-200"
+                >
+                  Open Full-Stack Codespace
+                </a>
+              )}
+            </div>
+            {showBackendConfig && (
+              <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 p-2.5 space-y-2 text-[11px]">
+                <div className="text-zinc-600 dark:text-zinc-400">
+                  {isStaticPagesHost()
+                    ? 'GitHub Pages serves static UI only. Paste a live ZENITH AI backend URL (Render or Cloudflare Tunnel) to sign in and run agents:'
+                    : 'Optional: override backend API URL (leave blank for same-origin /api proxy).'}
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="url"
+                    value={backendUrlInput}
+                    onChange={(e) => setBackendUrlInput(e.target.value)}
+                    placeholder="https://zenith-ai.onrender.com or https://xxx.trycloudflare.com"
+                    className="flex-1 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveBackendUrl}
+                    className="rounded bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 px-2.5 py-1 font-medium"
+                  >
+                    Connect
+                  </button>
+                </div>
+                {backendNotice && (
+                  <div className="text-emerald-600 dark:text-emerald-400">{backendNotice}</div>
+                )}
+              </div>
+            )}
         </div>
       </div>
     </div>
