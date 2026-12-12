@@ -11,8 +11,16 @@ class VerificationAgent(BaseSpecializedAgent):
     name = "VerificationAgent"
     system_role = (
         "You are the ZENITH VerificationAgent. Independently validate calculations, tool results, "
-        "and evidence completeness. Never assume success solely from an HTTP 200 status."
+        "agent consensus, conflicts, and evidence completeness. Never assume success solely from HTTP 200."
     )
+    capabilities = [
+        "math_consistency_validation",
+        "evidence_verification",
+        "multi_agent_conflict_detection",
+        "consensus_scoring",
+    ]
+    allowed_tools = []
+    permission_level = "READ"
 
     async def run(self, ctx: AgentStepInput) -> Dict[str, Any]:
         """Runs as an in-plan verification step reviewing prior step outputs."""
@@ -61,11 +69,15 @@ class VerificationAgent(BaseSpecializedAgent):
         completed_count = 0
         failed_count = 0
         skipped_count = 0
+        conflicts: List[str] = []
+        participating_agents: set[str] = set()
 
         for s in steps:
             res = s.result if isinstance(s.result, dict) else {}
             if s.status == StepStatus.COMPLETED.value:
                 completed_count += 1
+                if s.selected_agent != "VerificationAgent":
+                    participating_agents.add(s.selected_agent)
                 summary = str(res.get("summary") or "").strip()
                 tool_outs = res.get("tool_outputs") or []
                 for t in tool_outs:
@@ -73,6 +85,10 @@ class VerificationAgent(BaseSpecializedAgent):
                         simulation_notices.append(
                             f"Step {s.step_order} used simulated adapter '{t.get('tool_id')}'."
                         )
+                if res.get("risk_detected"):
+                    conflicts.append(
+                        f"Step {s.step_order} ({s.selected_agent}) flagged security risk pattern(s)."
+                    )
                 injection_warnings_total += len(res.get("injection_warnings") or [])
 
                 # Validate DataAgent math if datasets present
@@ -82,9 +98,9 @@ class VerificationAgent(BaseSpecializedAgent):
                         cnt = m.get("count", 0)
                         if cnt > 0 and abs((m["mean"] * cnt) - m["sum"]) > max(0.05 * abs(m["sum"]), 0.5):
                             math_ok = False
-                            missing_evidence.append(
-                                f"Step {s.step_order}: numeric verification mismatch for '{col}'."
-                            )
+                            msg = f"Step {s.step_order}: numeric verification mismatch for '{col}'."
+                            missing_evidence.append(msg)
+                            conflicts.append(msg)
 
                 if summary and math_ok:
                     s.verification_status = VerificationStatus.VERIFIED.value
@@ -120,6 +136,17 @@ class VerificationAgent(BaseSpecializedAgent):
             and skipped_count == 0
             and len(missing_evidence) == 0
         )
+        # Never claim multi-agent consensus unless >= 2 distinct specialists independently produced verified outputs
+        consensus_verified = passed and len(participating_agents) >= 2 and len(conflicts) == 0
+        consensus_note = (
+            f"Multi-agent consensus verified across {len(participating_agents)} independent specialist(s): {', '.join(sorted(participating_agents))}."
+            if consensus_verified
+            else (
+                "Conflict(s) detected across specialist outputs; consensus withheld."
+                if conflicts
+                else "Single-agent execution; multi-agent consensus requires >= 2 independent specialists."
+            )
+        )
         status = (
             VerificationStatus.VERIFIED.value
             if passed
@@ -137,6 +164,10 @@ class VerificationAgent(BaseSpecializedAgent):
         return {
             "passed": passed,
             "status": status,
+            "consensus_verified": consensus_verified,
+            "consensus_note": consensus_note,
+            "participating_agents": sorted(participating_agents),
+            "conflicts": conflicts,
             "completed_steps": completed_count,
             "failed_steps": failed_count,
             "skipped_steps": skipped_count,

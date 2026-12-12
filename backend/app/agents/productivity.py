@@ -10,6 +10,9 @@ class ProductivityAgent(BaseSpecializedAgent):
         "You are the ZENITH ProductivityAgent. Organize tasks, build realistic schedules, "
         "draft emails safely, and never trigger external sends or calendar writes without approval."
     )
+    capabilities = ["task_organization", "meeting_action_extraction", "email_drafting", "calendar_planning"]
+    allowed_tools = ["gmail_draft", "gmail_send", "google_calendar"]
+    permission_level = "READ"
 
     def deterministic_fallback(
         self, ctx: AgentStepInput, tool_outputs: List[Dict[str, Any]]

@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.config import settings
-from backend.app.core.security import deobfuscate_secret
+from backend.app.core.security import deobfuscate_secret, redact_secrets
 from backend.app.db.models import ModelConfiguration
 
 
@@ -109,6 +109,7 @@ class LLMGateway:
                     tools=tools,
                 )
         except Exception as exc:
+            safe_err = redact_secrets(str(exc))
             if fallback_fn:
                 return {
                     "text": fallback_fn(),
@@ -116,9 +117,9 @@ class LLMGateway:
                     "provider_used": "local",
                     "model_used": f"local-fallback({provider}:{type(exc).__name__})",
                     "live_api": False,
-                    "error": str(exc),
+                    "error": safe_err,
                 }
-            raise
+            raise type(exc)(safe_err) from None
 
         text = fallback_fn() if fallback_fn else self._local_chat_reply(user_prompt)
         return {
@@ -142,8 +143,9 @@ class LLMGateway:
         api_key = config["api_key"]
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{model_name}:generateContent?key={api_key}"
+            f"{model_name}:generateContent"
         )
+        headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
         gen_cfg: Dict[str, Any] = {
             "temperature": config.get("temperature", 0.1),
             "maxOutputTokens": config.get("max_tokens", 2048),
@@ -171,7 +173,7 @@ class LLMGateway:
             ]
 
         async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.post(url, json=payload)
+            resp = await client.post(url, headers=headers, json=payload)
             resp.raise_for_status()
             data = resp.json()
 

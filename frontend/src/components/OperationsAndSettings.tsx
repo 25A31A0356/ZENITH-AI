@@ -369,3 +369,12 @@ export const SystemHealthView: React.FC<{ sseConnected: boolean }> = ({ sseConne
     </div>
   );
 };
+
+export const SettingsView: React.FC<{ sseConnected: boolean }> = ({ sseConnected }) => (
+  <div className="space-y-8">
+    <SystemHealthView sseConnected={sseConnected} />
+    <div className="border-t border-zinc-200 dark:border-zinc-800 pt-6">
+      <ModelSettingsView />
+    </div>
+  </div>
+);

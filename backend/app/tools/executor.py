@@ -1,6 +1,7 @@
 """Validated, permission-checked, timeout-bounded tool execution engine."""
 import asyncio
 import json
+import re
 from typing import Any, Dict, Optional
 
 import httpx
@@ -248,6 +249,35 @@ class ToolExecutor:
                     "non_retryable": True,
                     "error": "No uploaded documents found for analysis. Please upload a file first.",
                 }
+            if tool_id == "data_analyzer":
+                from backend.app.api.datalab import _load_user_dataframe, profile_dataframe
+                tabular = [d for d in docs if f".{d.file_type.lower().lstrip('.')}" in (".csv", ".xlsx", ".xls", ".json")]
+                if not tabular:
+                    return {
+                        "ok": False,
+                        "non_retryable": True,
+                        "error": "Uploaded files are not tabular datasets (.csv, .xlsx, .xls, .json).",
+                    }
+                profiles = []
+                charts = []
+                summary_parts = []
+                for d in tabular[:3]:
+                    df = _load_user_dataframe(d)
+                    prof = profile_dataframe(df, d)
+                    profiles.append(prof)
+                    charts.extend(prof.get("charts") or [])
+                    summary_parts.append(
+                        f"{d.filename}: {prof['document']['rows']}x{prof['document']['columns']}, "
+                        f"quality={prof['quality_score']}/100, missing={prof['missing_values_total']}, "
+                        f"duplicates={prof['duplicate_rows']}, anomalies={prof['anomaly_count']}"
+                    )
+                return {
+                    "ok": True,
+                    "summary": "Data analysis complete — " + " | ".join(summary_parts),
+                    "profiles": profiles,
+                    "charts": charts,
+                    "hits_count": len(tabular),
+                }
             return {
                 "ok": True,
                 "summary": f"Processed {len(docs)} uploaded document(s): {', '.join(d.filename for d in docs)}.",
@@ -266,12 +296,25 @@ class ToolExecutor:
             }
 
         if tool_id == "postgres_query":
-            sql = str(arguments.get("sql") or "").strip()
-            if not sql.lower().startswith("select"):
+            sql = str(arguments.get("sql") or "").strip().rstrip(";").strip()
+            lowered = sql.lower()
+            if not re.match(r"^select\b", lowered) or ";" in sql:
                 return {
                     "ok": False,
                     "non_retryable": True,
-                    "error": "postgres_query only permits read-only SELECT statements.",
+                    "error": "postgres_query only permits a single read-only SELECT statement.",
+                }
+            if re.search(r"\b(insert|update|delete|drop|alter|create|attach|pragma|truncate|exec|grant|revoke)\b", lowered):
+                return {
+                    "ok": False,
+                    "non_retryable": True,
+                    "error": "Mutating or privileged SQL keywords are blocked by security policy.",
+                }
+            if re.search(r"\b(users|model_configurations|tool_connections)\b", lowered):
+                return {
+                    "ok": False,
+                    "non_retryable": True,
+                    "error": "Querying sensitive credential or auth tables is restricted.",
                 }
             from sqlalchemy import text
             res = await db.execute(text(sql))

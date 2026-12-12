@@ -12,7 +12,10 @@ import pymupdf
 from backend.app.core.security import scan_prompt_injection
 
 
-SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".csv", ".xlsx", ".xls", ".json", ".txt", ".md", ".py", ".ts", ".tsx"}
+SUPPORTED_EXTENSIONS = {
+    ".pdf", ".docx", ".csv", ".xlsx", ".xls", ".json", ".txt", ".md", ".py", ".ts", ".tsx",
+    ".png", ".jpg", ".jpeg", ".webp",
+}
 
 
 def extract_document_content(file_path: Path) -> Tuple[str, str, Dict[str, Any]]:
@@ -22,13 +25,35 @@ def extract_document_content(file_path: Path) -> Tuple[str, str, Dict[str, Any]]
     text = ""
 
     if ext == ".pdf":
-        doc = pymupdf.open(str(file_path))
-        pages = []
-        for idx, page in enumerate(doc, start=1):
-            pages.append(f"[Page {idx}]\n{page.get_text('text')}")
-        metadata["page_count"] = len(doc)
-        doc.close()
+        with pymupdf.open(stream=file_path.read_bytes(), filetype="pdf") as doc:
+            pages = []
+            scanned_pages = []
+            tables_detected = 0
+            for idx, page in enumerate(doc, start=1):
+                page_txt = page.get_text("text").strip()
+                if not page_txt and page.get_images():
+                    scanned_pages.append(idx)
+                try:
+                    tf = page.find_tables()
+                    if tf and tf.tables:
+                        tables_detected += len(tf.tables)
+                except Exception:
+                    pass
+                pages.append(f"[Page {idx}]\n{page_txt}")
+            metadata["page_count"] = len(doc)
+            metadata["scanned_image_pages"] = scanned_pages
+            metadata["tables_detected"] = tables_detected
+            metadata["ocr_needed"] = len(scanned_pages) > 0
         text = "\n\n".join(pages).strip()
+        if not text and scanned_pages:
+            text = f"Image-only scanned PDF ({metadata['page_count']} page(s)). Configure Tesseract OCR or Gemini Vision for optical text extraction."
+
+    elif ext in (".png", ".jpg", ".jpeg", ".webp"):
+        pix = pymupdf.Pixmap(file_path.read_bytes())
+        metadata["width"] = int(pix.width)
+        metadata["height"] = int(pix.height)
+        metadata["is_image"] = True
+        text = f"Image asset '{file_path.name}' ({metadata['width']}x{metadata['height']} px, {ext.lstrip('.').upper()})."
 
     elif ext == ".docx":
         document = docx.Document(str(file_path))

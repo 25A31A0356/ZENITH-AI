@@ -1,6 +1,7 @@
 """Environment-driven configuration for ZENITH AI."""
 from pathlib import Path
 from typing import List
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,6 +36,15 @@ class Settings(BaseSettings):
     # Database
     database_url: str = f"sqlite+aiosqlite:///{(BACKEND_DIR / 'nexus_local.db').as_posix()}"
     redis_url: str = ""
+
+    @field_validator("database_url")
+    @classmethod
+    def _normalize_relative_sqlite_path(cls, val: str) -> str:
+        prefix = "sqlite+aiosqlite:///./"
+        if val.startswith(prefix):
+            rel = val[len(prefix) :].lstrip("/")
+            return f"sqlite+aiosqlite:///{(ROOT_DIR / rel).as_posix()}"
+        return val
 
     # AI Providers
     default_llm_provider: str = "local"

@@ -1,4 +1,5 @@
 """Three-layer MemoryManager: short_term, long_term, and knowledge with consent & secret guards."""
+from datetime import timedelta, timezone
 from typing import Any, Dict, List, Optional
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,24 +19,36 @@ class MemoryManager:
         *,
         user_id: str,
         layer: Optional[str] = None,
+        scope: Optional[str] = None,
         query: Optional[str] = None,
         approved_only: bool = False,
+        include_expired: bool = False,
     ) -> List[Dict[str, Any]]:
         stmt = select(MemoryRecord).where(MemoryRecord.user_id == user_id)
         if layer:
             stmt = stmt.where(MemoryRecord.layer == layer)
+        if scope:
+            stmt = stmt.where(MemoryRecord.scope == scope)
         if approved_only:
             stmt = stmt.where(MemoryRecord.approved_by_user.is_(True))
         stmt = stmt.order_by(desc(MemoryRecord.updated_at))
         res = await db.execute(stmt)
-        rows = list(res.scalars().all())
+        now = utcnow()
+        rows = []
+        for r in res.scalars().all():
+            exp = getattr(r, "expires_at", None)
+            if not include_expired and exp is not None:
+                exp_utc = exp.replace(tzinfo=timezone.utc) if exp.tzinfo is None else exp
+                if exp_utc <= now:
+                    continue
+            rows.append(r)
 
         if query:
             q_vec = compute_embedding(query)
             q_lower = query.lower()
             ranked = []
             for r in rows:
-                text_blob = f"{r.key} {r.content} {' '.join(r.tags or [])}"
+                text_blob = f"{r.key} {r.content} {r.project_name or ''} {' '.join(r.tags or [])}"
                 sim = cosine_similarity(q_vec, compute_embedding(text_blob))
                 lex = 0.4 if q_lower in text_blob.lower() else 0.0
                 ranked.append((sim + lex, r))
@@ -46,10 +59,14 @@ class MemoryManager:
             {
                 "id": r.id,
                 "layer": r.layer,
+                "scope": getattr(r, "scope", "user"),
+                "project_name": getattr(r, "project_name", None),
                 "key": r.key,
                 "content": r.content,
                 "source": r.source,
                 "approved_by_user": r.approved_by_user,
+                "retention_days": getattr(r, "retention_days", None),
+                "expires_at": r.expires_at.isoformat() if getattr(r, "expires_at", None) else None,
                 "tags": r.tags or [],
                 "created_at": r.created_at.isoformat() if r.created_at else None,
                 "updated_at": r.updated_at.isoformat() if r.updated_at else None,
@@ -68,20 +85,28 @@ class MemoryManager:
         source: str = "user",
         approved_by_user: bool = True,
         tags: Optional[List[str]] = None,
+        scope: str = "user",
+        project_name: Optional[str] = None,
+        retention_days: Optional[int] = None,
     ) -> MemoryRecord:
         if contains_secret_like_content(key) or contains_secret_like_content(content):
             raise ValueError(
                 "Security policy blocks storing passwords, API keys, or tokens in memory."
             )
 
+        expires_at = utcnow() + timedelta(days=retention_days) if retention_days else None
         rec = MemoryRecord(
             id=gen_id("mem"),
             user_id=user_id,
             layer=layer,
+            scope=scope,
+            project_name=project_name.strip() if project_name else None,
             key=key.strip(),
             content=content.strip(),
             source=source,
             approved_by_user=approved_by_user,
+            retention_days=retention_days,
+            expires_at=expires_at,
             tags=tags or [],
         )
         db.add(rec)
@@ -99,6 +124,9 @@ class MemoryManager:
         content: Optional[str] = None,
         approved_by_user: Optional[bool] = None,
         tags: Optional[List[str]] = None,
+        scope: Optional[str] = None,
+        project_name: Optional[str] = None,
+        retention_days: Optional[int] = None,
     ) -> Optional[MemoryRecord]:
         res = await db.execute(
             select(MemoryRecord).where(
@@ -120,6 +148,13 @@ class MemoryManager:
             rec.content = content.strip()
         if approved_by_user is not None:
             rec.approved_by_user = approved_by_user
+        if scope is not None:
+            rec.scope = scope
+        if project_name is not None:
+            rec.project_name = project_name.strip() or None
+        if retention_days is not None:
+            rec.retention_days = retention_days
+            rec.expires_at = utcnow() + timedelta(days=retention_days)
         if tags is not None:
             rec.tags = tags
         rec.updated_at = utcnow()

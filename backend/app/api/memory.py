@@ -21,14 +21,17 @@ router = APIRouter(tags=["Memory & Knowledge"])
 @router.get("/api/memory")
 async def get_memories(
     layer: Optional[str] = None,
+    scope: Optional[str] = None,
     query: Optional[str] = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     if layer and layer not in ("short_term", "long_term", "knowledge"):
         raise HTTPException(status_code=400, detail="Invalid memory layer")
+    if scope and scope not in ("user", "project", "workflow"):
+        raise HTTPException(status_code=400, detail="Invalid memory scope")
     items = await memory_manager.list_memories(
-        db, user_id=current_user.id, layer=layer, query=query
+        db, user_id=current_user.id, layer=layer, scope=scope, query=query
     )
     return {"memories": items}
 
@@ -49,16 +52,23 @@ async def create_memory(
             source=req.source,
             approved_by_user=req.approved_by_user,
             tags=req.tags,
+            scope=req.scope,
+            project_name=req.project_name,
+            retention_days=req.retention_days,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {
         "id": rec.id,
         "layer": rec.layer,
+        "scope": rec.scope,
+        "project_name": rec.project_name,
         "key": rec.key,
         "content": rec.content,
         "source": rec.source,
         "approved_by_user": rec.approved_by_user,
+        "retention_days": rec.retention_days,
+        "expires_at": rec.expires_at.isoformat() if rec.expires_at else None,
         "tags": rec.tags,
         "created_at": rec.created_at.isoformat() if rec.created_at else None,
     }
@@ -80,6 +90,9 @@ async def update_memory(
             content=req.content,
             approved_by_user=req.approved_by_user,
             tags=req.tags,
+            scope=req.scope,
+            project_name=req.project_name,
+            retention_days=req.retention_days,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -88,10 +101,14 @@ async def update_memory(
     return {
         "id": rec.id,
         "layer": rec.layer,
+        "scope": rec.scope,
+        "project_name": rec.project_name,
         "key": rec.key,
         "content": rec.content,
         "source": rec.source,
         "approved_by_user": rec.approved_by_user,
+        "retention_days": rec.retention_days,
+        "expires_at": rec.expires_at.isoformat() if rec.expires_at else None,
         "tags": rec.tags,
     }
 

@@ -20,6 +20,14 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def compute_duration_ms(start, end) -> int | None:
+    if not start or not end:
+        return None
+    s = start.replace(tzinfo=timezone.utc) if getattr(start, "tzinfo", None) is None else start
+    e = end.replace(tzinfo=timezone.utc) if getattr(end, "tzinfo", None) is None else end
+    return max(0, int((e - s).total_seconds() * 1000))
+
+
 def gen_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:12]}"
 
@@ -89,6 +97,7 @@ class AgentTask(Base):
     context_snapshot = Column(JSON, default=dict, nullable=False)
     final_response = Column(Text, nullable=True)
     verification_report = Column(JSON, default=dict, nullable=False)
+    collaboration_trace = Column(JSON, default=list, nullable=False)
     incomplete_items = Column(JSON, default=list, nullable=False)
     error_message = Column(Text, nullable=True)
     timeout_seconds = Column(Integer, default=120, nullable=False)
@@ -161,10 +170,14 @@ class MemoryRecord(Base):
     id = Column(String(64), primary_key=True, default=lambda: gen_id("mem"))
     user_id = Column(String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     layer = Column(String(32), nullable=False, index=True)  # short_term | long_term | knowledge
+    scope = Column(String(32), default="user", nullable=False, index=True)  # user | project | workflow
+    project_name = Column(String(120), nullable=True)
     key = Column(String(200), nullable=False)
     content = Column(Text, nullable=False)
     source = Column(String(255), default="user", nullable=False)
     approved_by_user = Column(Boolean, default=True, nullable=False)
+    retention_days = Column(Integer, nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
     tags = Column(JSON, default=list, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
@@ -305,13 +318,33 @@ class WorkflowRun(Base):
     node_results = Column(JSON, default=dict, nullable=False)
     execution_logs = Column(JSON, default=list, nullable=False)
     pending_approval = Column(JSON, default=dict, nullable=False)
+    checkpoint_state = Column(JSON, default=dict, nullable=False)
     final_output = Column(Text, nullable=True)
     error_message = Column(Text, nullable=True)
     started_at = Column(DateTime(timezone=True), nullable=True)
+    paused_at = Column(DateTime(timezone=True), nullable=True)
     completed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     workflow = relationship("Workflow", back_populates="runs")
+
+
+class ProductivityItem(Base):
+    __tablename__ = "productivity_items"
+
+    id = Column(String(64), primary_key=True, default=lambda: gen_id("prod"))
+    user_id = Column(String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    item_type = Column(String(32), default="task", nullable=False, index=True)  # task | project | reminder | study_plan | meeting_note
+    title = Column(String(200), nullable=False)
+    description = Column(Text, default="", nullable=False)
+    status = Column(String(32), default="todo", nullable=False)  # todo | in_progress | done
+    priority = Column(String(24), default="medium", nullable=False)  # low | medium | high
+    project_name = Column(String(120), nullable=True)
+    due_at = Column(DateTime(timezone=True), nullable=True)
+    action_items = Column(JSON, default=list, nullable=False)
+    metadata_json = Column(JSON, default=dict, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
 
 Index("ix_task_steps_task_order", TaskStep.task_id, TaskStep.step_order)

@@ -52,6 +52,9 @@ class CodingAgent(BaseSpecializedAgent):
         "You are the ZENITH CodingAgent. Inspect codebases inside approved workspace boundaries, "
         "propose clean modular edits, validate syntax/tests, and explain every modification."
     )
+    capabilities = ["code_inspection", "ast_validation", "sandbox_code_generation", "github_review"]
+    allowed_tools = ["workspace_file_read", "workspace_file_write", "github_api"]
+    permission_level = "WRITE"
 
     async def run(self, ctx: AgentStepInput) -> Dict[str, Any]:
         extra_args: Dict[str, Any] = {}

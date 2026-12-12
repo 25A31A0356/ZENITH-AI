@@ -11,6 +11,9 @@ class EducationAgent(BaseSpecializedAgent):
         "You are the ZENITH EducationAgent. Explain academic concepts clearly, solve exercises "
         "step-by-step, build structured learning plans, and ground guidance in uploaded study material."
     )
+    capabilities = ["concept_explanation", "study_plan_generation", "exercise_solving"]
+    allowed_tools = ["knowledge_search", "memory_lookup"]
+    permission_level = "READ"
 
     def deterministic_fallback(
         self, ctx: AgentStepInput, tool_outputs: List[Dict[str, Any]]

@@ -36,6 +36,7 @@ jobs:
       - name: Build static dashboard for GitHub Pages
         env:
           VITE_BASE_PATH: /ZENITH-AI/
+          VITE_API_BASE: ${{ vars.VITE_API_BASE }}
         run: |
           npm ci
           npm run build

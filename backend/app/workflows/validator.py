@@ -5,11 +5,13 @@ from typing import Any, Dict, List, Set
 
 NODE_PALETTE: List[Dict[str, Any]] = [
     # Triggers
+    {"category": "trigger", "node_type": "start", "label": "Start Node", "description": "Explicit entry point for the workflow.", "permission_level": "READ"},
     {"category": "trigger", "node_type": "manual_trigger", "label": "Manual Trigger", "description": "Start workflow on demand.", "permission_level": "READ"},
+    {"category": "trigger", "node_type": "user_input", "label": "User Input", "description": "Collect structured parameters before execution.", "permission_level": "READ"},
     {"category": "trigger", "node_type": "schedule_trigger", "label": "Schedule Trigger", "description": "Run automatically on a recurring interval or cron.", "permission_level": "READ"},
     {"category": "trigger", "node_type": "webhook_trigger", "label": "Webhook Trigger", "description": "Trigger via authenticated HTTP webhook.", "permission_level": "READ"},
     # AI
-    {"category": "ai", "node_type": "ai_agent", "label": "AI Agent", "description": "Run a specialized ZENITH AI agent with instructions.", "permission_level": "READ"},
+    {"category": "ai", "node_type": "ai_agent", "label": "AI Agent", "description": "Run any of ZENITH AI's 12+ specialized agents.", "permission_level": "READ"},
     {"category": "ai", "node_type": "llm_prompt", "label": "LLM Reasoning", "description": "Execute a structured prompt on configured LLM.", "permission_level": "READ"},
     {"category": "ai", "node_type": "summarizer", "label": "AI Summarizer", "description": "Summarize upstream documents, data, or research.", "permission_level": "READ"},
     # Applications
@@ -23,18 +25,24 @@ NODE_PALETTE: List[Dict[str, Any]] = [
     # Data
     {"category": "data", "node_type": "tool_action", "label": "Web Research", "tool_id": "web_research", "description": "Search web sources and extract citations.", "permission_level": "READ"},
     {"category": "data", "node_type": "tool_action", "label": "Data Analyzer", "tool_id": "data_analyzer", "description": "Analyze CSV/Excel/JSON datasets and produce charts.", "permission_level": "READ"},
+    {"category": "data", "node_type": "tool_action", "label": "File Processing", "tool_id": "file_processor", "description": "Process uploaded PDF/DOCX/CSV/XLSX/Image documents.", "permission_level": "READ"},
     {"category": "data", "node_type": "tool_action", "label": "Knowledge Search", "tool_id": "knowledge_search", "description": "Semantic search over indexed documents.", "permission_level": "READ"},
     {"category": "data", "node_type": "tool_action", "label": "PostgreSQL Query", "tool_id": "postgres_query", "description": "Execute read-only SQL SELECT queries.", "permission_level": "READ"},
     {"category": "data", "node_type": "tool_action", "label": "REST API Request", "tool_id": "custom_rest_api", "description": "Invoke an external REST endpoint.", "permission_level": "EXTERNAL_ACTION"},
     {"category": "data", "node_type": "tool_action", "label": "MCP Tool Call", "tool_id": "mcp_gateway", "description": "Invoke a remote Model Context Protocol tool.", "permission_level": "READ"},
-    # Logic
-    {"category": "logic", "node_type": "condition", "label": "If / Else Condition", "description": "Route workflow to 'true' or 'false' branch.", "permission_level": "READ"},
+    # Logic & Control
+    {"category": "logic", "node_type": "condition", "label": "Conditional Branch", "description": "Route workflow to 'true' or 'false' branch.", "permission_level": "READ"},
+    {"category": "logic", "node_type": "loop", "label": "Bounded Loop", "description": "Iterate safely (1-10 bounded iterations) over upstream steps.", "permission_level": "READ"},
+    {"category": "logic", "node_type": "human_approval", "label": "Human Approval", "description": "Pause execution until user explicitly approves or rejects.", "permission_level": "EXTERNAL_ACTION"},
+    {"category": "logic", "node_type": "verification", "label": "Verification", "description": "Independently check upstream outputs & evidence completeness.", "permission_level": "READ"},
     {"category": "logic", "node_type": "filter", "label": "Filter", "description": "Filter upstream items by keyword or rule.", "permission_level": "READ"},
     {"category": "logic", "node_type": "merge", "label": "Merge Branches", "description": "Combine multiple upstream node outputs.", "permission_level": "READ"},
     {"category": "logic", "node_type": "delay", "label": "Delay", "description": "Pause cleanly (bounded) between steps.", "permission_level": "READ"},
     # Output
+    {"category": "output", "node_type": "file_generation", "label": "File Generation", "description": "Write formatted output report inside approved workspace sandbox.", "permission_level": "WRITE"},
     {"category": "output", "node_type": "output_report", "label": "Report Output", "description": "Compile structured markdown/data report.", "permission_level": "READ"},
     {"category": "output", "node_type": "output_notification", "label": "Notification Output", "description": "Emit final notification summary.", "permission_level": "READ"},
+    {"category": "output", "node_type": "end", "label": "End Node", "description": "Mark explicit terminal completion of workflow branch.", "permission_level": "READ"},
 ]
 
 
@@ -78,6 +86,8 @@ def validate_workflow_graph(
         cfg = n.get("config") or {}
         tool_id = cfg.get("tool_id")
         perm = str(cfg.get("permission_level") or "READ").upper()
+        if n.get("node_type") == "human_approval":
+            approval_nodes.append(nid)
         if tool_id and tool_id in tools_lookup:
             tmeta = tools_lookup[tool_id]
             tperm = str(tmeta.get("permission_level") or "READ").upper()

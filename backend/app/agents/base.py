@@ -21,10 +21,36 @@ class AgentStepInput:
 
 
 class BaseSpecializedAgent:
-    """Base class providing safe tool execution and LLM/deterministic synthesis."""
+    """Base class providing safe tool execution, capability schemas, and LLM/deterministic synthesis."""
 
     name: str = "GeneralAssistant"
+    category: str = "core"
     system_role: str = CHAT_SYSTEM_PROMPT
+    capabilities: List[str] = ["general_reasoning", "task_synthesis"]
+    allowed_tools: List[str] = []
+    permission_level: str = "READ"
+    input_schema: Dict[str, Any] = {
+        "type": "object",
+        "properties": {"goal": {"type": "string"}, "document_ids": {"type": "array", "items": {"type": "string"}}},
+        "required": ["goal"],
+    }
+    output_schema: Dict[str, Any] = {
+        "type": "object",
+        "required": ["ok", "agent", "summary"],
+    }
+
+    @classmethod
+    def get_spec(cls) -> Dict[str, Any]:
+        return {
+            "name": cls.name,
+            "category": cls.category,
+            "description": cls.system_role,
+            "capabilities": list(cls.capabilities),
+            "allowed_tools": list(cls.allowed_tools),
+            "permission_level": cls.permission_level,
+            "input_schema": cls.input_schema,
+            "output_schema": cls.output_schema,
+        }
 
     async def run(self, ctx: AgentStepInput) -> Dict[str, Any]:
         tool_outputs = await self.run_selected_tools(ctx)

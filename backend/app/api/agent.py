@@ -12,6 +12,7 @@ from backend.app.db.models import (
     ExecutionLog,
     TaskStep,
     User,
+    compute_duration_ms,
 )
 from backend.app.db.session import get_db
 from backend.app.orchestrator.engine import orchestrator
@@ -65,9 +66,11 @@ def _serialize_task(
         "plan_summary": task.plan_summary or [],
         "final_response": task.final_response,
         "verification_report": task.verification_report or {},
+        "collaboration_trace": task.collaboration_trace or [],
         "incomplete_items": task.incomplete_items or [],
         "error_message": task.error_message,
         "timeout_seconds": task.timeout_seconds,
+        "duration_ms": compute_duration_ms(task.started_at, task.completed_at),
         "created_at": task.created_at.isoformat() if task.created_at else None,
         "started_at": task.started_at.isoformat() if task.started_at else None,
         "completed_at": task.completed_at.isoformat() if task.completed_at else None,

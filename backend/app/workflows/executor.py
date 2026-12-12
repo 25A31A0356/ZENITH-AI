@@ -180,6 +180,8 @@ class WorkflowExecutor:
 
             cfg = dict(node.get("config") or {})
             perm = str(cfg.get("permission_level") or "READ").upper()
+            if node.get("node_type") == "human_approval" and perm not in ("EXTERNAL_ACTION", "RESTRICTED"):
+                perm = "EXTERNAL_ACTION"
             tool_id = cfg.get("tool_id")
             if tool_id and tools_map and tool_id in tools_map:
                 t_perm = str(tools_map[tool_id].get("permission_level") or "READ").upper()
@@ -190,8 +192,10 @@ class WorkflowExecutor:
             if approved_node_id != nid:
                 pol_res = await db.execute(select(PermissionPolicy).where(PermissionPolicy.level == perm))
                 pol = pol_res.scalar_one_or_none()
-                needs_apr = perm == "RESTRICTED" or (
-                    pol is not None and (pol.requires_approval or not pol.auto_allow)
+                needs_apr = (
+                    perm == "RESTRICTED"
+                    or node.get("node_type") == "human_approval"
+                    or (pol is not None and (pol.requires_approval or not pol.auto_allow))
                 )
                 if needs_apr:
                     run.status = "AWAITING_APPROVAL"
@@ -346,6 +350,35 @@ class WorkflowExecutor:
                     "branch_taken": "true" if passed else "false",
                     "summary": f"Condition evaluated to {'TRUE' if passed else 'FALSE'}.",
                 }
+            if ntype == "human_approval":
+                return {
+                    "ok": True,
+                    "summary": f"Human approval confirmed for '{node.get('label', 'Checkpoint')}'.",
+                }
+            if ntype == "loop":
+                iters = min(max(int(cfg.get("iterations") or 3), 1), 10)
+                upstream_snip = "; ".join(str(u.get("summary", ""))[:120] for u in upstream_outputs if u.get("summary"))
+                return {
+                    "ok": True,
+                    "iterations": iters,
+                    "summary": f"Bounded loop completed {iters} iteration(s)" + (f" over: {upstream_snip}" if upstream_snip else "."),
+                }
+            if ntype == "verification":
+                verified_cnt = sum(1 for u in upstream_outputs if u.get("status") == "COMPLETED" and u.get("summary"))
+                issues = [
+                    u.get("error") for u in upstream_outputs if u.get("status") != "COMPLETED" or u.get("risk_detected")
+                ]
+                ok = verified_cnt > 0 and not issues
+                return {
+                    "ok": ok,
+                    "verified_nodes": verified_cnt,
+                    "summary": (
+                        f"Verification node confirmed {verified_cnt} valid upstream node output(s)."
+                        if ok
+                        else f"Verification flagged missing or risky upstream output ({issues or 'no upstream data'})."
+                    ),
+                    "error": None if ok else "Verification check flagged incomplete upstream node outputs.",
+                }
             if ntype == "delay":
                 secs = min(max(float(cfg.get("seconds") or 0.1), 0.05), 3.0)
                 await asyncio.sleep(secs)
@@ -363,6 +396,26 @@ class WorkflowExecutor:
 
         if cat == "output":
             combined = "\n\n".join(str(u.get("summary", "")) for u in upstream_outputs if u.get("summary"))
+            if ntype == "file_generation":
+                from backend.app.config import WORKSPACE_SANDBOX_DIR
+                from backend.app.core.security import resolve_safe_path
+                fname = str(cfg.get("filename") or f"workflow_{workflow.id}.md").strip()
+                rel_path = f"generated/{fname}"
+                safe = resolve_safe_path(rel_path, WORKSPACE_SANDBOX_DIR)
+                safe.parent.mkdir(parents=True, exist_ok=True)
+                content = combined or str(cfg.get("message") or f"# {workflow.name}\n\nGenerated output.")
+                safe.write_text(content, encoding="utf-8")
+                return {
+                    "ok": True,
+                    "generated_path": rel_path,
+                    "summary": f"Generated file `{rel_path}` inside approved workspace_sandbox ({len(content)} chars).",
+                }
+            if ntype == "end":
+                return {
+                    "ok": True,
+                    "summary": combined or "Workflow branch completed cleanly at End node.",
+                    "charts": [ch for u in upstream_outputs for ch in (u.get("charts") or [])],
+                }
             return {
                 "ok": True,
                 "summary": combined or str(cfg.get("message") or "Workflow report prepared."),

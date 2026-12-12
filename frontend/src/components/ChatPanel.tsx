@@ -37,6 +37,7 @@ interface ChatPanelProps {
   activeTask: AgentTask | null;
   liveEvents: LiveEvent[];
   onTaskUpdated: (task: AgentTask | null) => void;
+  onOpenWorkflow?: (workflowId: string) => void;
 }
 
 const TERMINAL_STATES = new Set(['COMPLETED', 'FAILED', 'CANCELLED']);
@@ -83,6 +84,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   activeTask,
   liveEvents,
   onTaskUpdated,
+  onOpenWorkflow,
 }) => {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [showHistory, setShowHistory] = useState(false);
@@ -486,7 +488,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         <div className="absolute inset-0 z-30 rounded-2xl border-2 border-dashed border-zinc-900 dark:border-zinc-100 bg-white/90 dark:bg-zinc-950/90 flex flex-col items-center justify-center gap-2 pointer-events-none">
           <Paperclip className="h-8 w-8 text-zinc-700 dark:text-zinc-200" />
           <div className="text-sm font-semibold">Drop files here to attach</div>
-          <div className="text-xs text-zinc-500">PDF, DOCX, CSV, Excel, JSON, TXT</div>
+          <div className="text-xs text-zinc-500">PDF, DOCX, CSV, Excel, JSON, PNG, JPG, TXT</div>
         </div>
       )}
 
@@ -837,6 +839,31 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                             {s.result.summary}
                           </div>
                         )}
+                        {s.result?.workflow_graph && (
+                          <div className="rounded-lg border border-violet-500/30 bg-violet-500/5 p-2.5 text-[11px] space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-violet-500">
+                                Generated Workflow: {s.result.workflow_graph.name} ({(s.result.workflow_graph.nodes || []).length} nodes)
+                              </span>
+                              {(s.result.workflow_id || s.result.workflow_graph.id) && onOpenWorkflow && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenWorkflow(s.result.workflow_id || s.result.workflow_graph.id)}
+                                  className="rounded-md bg-violet-600 text-white px-2.5 py-1 text-[11px] font-medium hover:bg-violet-500"
+                                >
+                                  Open in Workflow Studio
+                                </button>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap gap-1 font-mono text-[10px] text-zinc-500">
+                              {(s.result.workflow_graph.nodes || []).map((n: any, idx: number) => (
+                                <span key={n.id || idx}>
+                                  [{n.label}]{idx < (s.result.workflow_graph.nodes || []).length - 1 ? ' → ' : ''}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1037,9 +1064,19 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Ask anything or drop a file (PDF, CSV, Excel, DOCX)..."
+                placeholder="Ask anything or drop a file (PDF, CSV, Excel, DOCX, PNG/JPG)..."
                 className="flex-1 min-w-[200px] rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-zinc-500"
               />
+
+              {isTaskActive && (
+                <button
+                  type="button"
+                  onClick={handleCancel}
+                  className="inline-flex items-center gap-1 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2.5 text-xs font-medium text-red-500 hover:bg-red-500/20"
+                >
+                  <Square className="h-3 w-3" /> Stop
+                </button>
+              )}
 
               {agentMode && (
                 <button

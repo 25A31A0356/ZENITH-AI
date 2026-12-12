@@ -67,9 +67,11 @@ class AgentOrchestrator:
         context_data = await self._retrieve_context(
             db, user_id=user_id, goal=goal, conversation_id=None, document_ids=document_ids or []
         )
+        doc_types = [str(d.get("file_type") or "").lower().lstrip(".") for d in context_data.get("documents", [])]
         plan = await self.planner.build_plan(
             goal=goal,
             document_ids=document_ids,
+            document_types=doc_types,
             execution_mode=execution_mode,
             llm_config=llm_cfg,
             available_tools=tools_map,
@@ -151,9 +153,11 @@ class AgentOrchestrator:
         # Stage 4 & 5: Intent Classification + Task Planning
         task.status = TaskStatus.PLANNING.value
         await db.flush()
+        doc_types = [str(d.get("file_type") or "").lower().lstrip(".") for d in context_data.get("documents", [])]
         plan = await self.planner.build_plan(
             goal=task.goal,
             document_ids=document_ids,
+            document_types=doc_types,
             execution_mode=execution_mode,
             llm_config=llm_cfg,
             available_tools=tools_map,
@@ -165,6 +169,17 @@ class AgentOrchestrator:
         task.intent_category = plan.intent_category
         task.selected_agents = plan.selected_agents
         task.plan_summary = [s.to_dict() for s in plan.steps]
+        task.collaboration_trace = [
+            {
+                "from_agent": "Orchestrator",
+                "to_agent": s.selected_agent,
+                "message_type": "delegation",
+                "step_order": s.step_order,
+                "summary": s.description[:200],
+                "timestamp": utcnow().isoformat(),
+            }
+            for s in plan.steps
+        ]
 
         await self._log(
             db,
@@ -308,7 +323,10 @@ class AgentOrchestrator:
             task.started_at = utcnow()
         task.status = TaskStatus.RUNNING.value
         await db.commit()
-        await event_bus.publish("task_started", {"task_id": task.id, "status": task.status})
+        await event_bus.publish(
+            "task_started",
+            {"task_id": task.id, "user_id": task.user_id, "status": task.status},
+        )
 
         start_mono = time.monotonic()
         tools_map = await self._load_tools_map(db)
@@ -509,12 +527,29 @@ class AgentOrchestrator:
                     "step_started",
                     {
                         "task_id": task.id,
+                        "user_id": task.user_id,
                         "step_id": s.id,
                         "step_order": s.step_order,
                         "agent": s.selected_agent,
                         "tools": s.selected_tools,
                     },
                 )
+            await event_bus.publish(
+                "task_progress",
+                {
+                    "task_id": task.id,
+                    "user_id": task.user_id,
+                    "stage": "EXECUTION",
+                    "active_agent": ", ".join(s.selected_agent for s in batch),
+                    "current_task": batch[0].description[:140],
+                    "completed_steps": sum(1 for st in steps if st.status == StepStatus.COMPLETED.value),
+                    "total_steps": len(steps),
+                    "progress_percent": int(
+                        (sum(1 for st in steps if st.status in (StepStatus.COMPLETED.value, StepStatus.SKIPPED.value)) / max(len(steps), 1)) * 100
+                    ),
+                    "duration_ms": int((time.monotonic() - start_mono) * 1000),
+                },
+            )
             if stream_pacing > 0:
                 await asyncio.sleep(stream_pacing)
 
@@ -534,6 +569,7 @@ class AgentOrchestrator:
             outcomes = await asyncio.gather(*coros, return_exceptions=True)
 
             # Persist outcomes sequentially & observe results
+            trace = list(task.collaboration_trace or [])
             for s, outcome in zip(batch, outcomes):
                 await db.refresh(s)
                 if isinstance(outcome, Exception):
@@ -541,6 +577,16 @@ class AgentOrchestrator:
                     s.error_message = str(outcome)
                     s.result = {"ok": False, "error": str(outcome)}
                     s.completed_at = utcnow()
+                    trace.append(
+                        {
+                            "from_agent": s.selected_agent,
+                            "to_agent": "Orchestrator",
+                            "message_type": "error",
+                            "step_order": s.step_order,
+                            "summary": str(outcome)[:240],
+                            "timestamp": utcnow().isoformat(),
+                        }
+                    )
                     await self._log(
                         db,
                         task_id=task.id,
@@ -561,6 +607,16 @@ class AgentOrchestrator:
                         s.status = StepStatus.FAILED.value
                         s.error_message = outcome.get("error") or "Step failed observation check"
                     s.completed_at = utcnow()
+                    trace.append(
+                        {
+                            "from_agent": s.selected_agent,
+                            "to_agent": "VerificationAgent" if s.selected_agent != "VerificationAgent" else "Orchestrator",
+                            "message_type": "finding" if s.status == StepStatus.COMPLETED.value else "alert",
+                            "step_order": s.step_order,
+                            "summary": str(s.result.get("summary") or s.error_message or s.status)[:240],
+                            "timestamp": utcnow().isoformat(),
+                        }
+                    )
                     await self._log(
                         db,
                         task_id=task.id,
@@ -581,12 +637,14 @@ class AgentOrchestrator:
                     "step_completed",
                     {
                         "task_id": task.id,
+                        "user_id": task.user_id,
                         "step_id": s.id,
                         "step_order": s.step_order,
                         "status": s.status,
                         "agent": s.selected_agent,
                     },
                 )
+            task.collaboration_trace = trace
             await db.commit()
 
         # Check cancellation one last time before verification
@@ -606,6 +664,24 @@ class AgentOrchestrator:
         verification_report = await self._verify_task(db, task, steps, llm_cfg)
         task.verification_report = verification_report
         task.incomplete_items = verification_report.get("missing_evidence", [])
+        trace_final = list(task.collaboration_trace or [])
+        trace_final.append(
+            {
+                "from_agent": "VerificationAgent",
+                "to_agent": "Orchestrator",
+                "message_type": (
+                    "consensus"
+                    if verification_report.get("consensus_verified")
+                    else ("conflict_alert" if verification_report.get("conflicts") else "verification")
+                ),
+                "step_order": len(steps),
+                "summary": str(
+                    verification_report.get("consensus_note") or verification_report.get("summary") or ""
+                )[:240],
+                "timestamp": utcnow().isoformat(),
+            }
+        )
+        task.collaboration_trace = trace_final
 
         await self._log(
             db,
@@ -1314,6 +1390,7 @@ class AgentOrchestrator:
             "execution_log",
             {
                 "task_id": task_id,
+                "user_id": user_id,
                 "stage": stage.value,
                 "agent_name": agent_name,
                 "tool_id": tool_id,

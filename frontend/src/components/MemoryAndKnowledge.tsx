@@ -6,9 +6,13 @@ import { KnowledgeHit, MemoryRecord, UploadedDoc } from '../types/zenith';
 export const MemoryManagerView: React.FC = () => {
   const [memories, setMemories] = useState<MemoryRecord[]>([]);
   const [layerFilter, setLayerFilter] = useState<string>('');
+  const [scopeFilter, setScopeFilter] = useState<string>('');
   const [search, setSearch] = useState('');
   const [form, setForm] = useState({
     layer: 'long_term',
+    scope: 'user',
+    project_name: '',
+    retention_days: '',
     key: '',
     content: '',
     approved_by_user: true,
@@ -17,7 +21,11 @@ export const MemoryManagerView: React.FC = () => {
 
   const load = async () => {
     try {
-      const res = await api.listMemory(layerFilter || undefined, search || undefined);
+      const res = await api.listMemory(
+        layerFilter || undefined,
+        search || undefined,
+        scopeFilter || undefined
+      );
       setMemories(res.memories);
     } catch (err: any) {
       setError(err.message);
@@ -26,14 +34,30 @@ export const MemoryManagerView: React.FC = () => {
 
   useEffect(() => {
     load();
-  }, [layerFilter]);
+  }, [layerFilter, scopeFilter]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     try {
-      await api.createMemory(form);
-      setForm({ layer: form.layer, key: '', content: '', approved_by_user: true });
+      await api.createMemory({
+        layer: form.layer,
+        scope: form.scope,
+        project_name: form.project_name.trim() || null,
+        retention_days: form.retention_days ? Number(form.retention_days) : null,
+        key: form.key,
+        content: form.content,
+        approved_by_user: form.approved_by_user,
+      });
+      setForm({
+        layer: form.layer,
+        scope: form.scope,
+        project_name: '',
+        retention_days: '',
+        key: '',
+        content: '',
+        approved_by_user: true,
+      });
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -76,6 +100,16 @@ export const MemoryManagerView: React.FC = () => {
             {lyr || 'All Layers'}
           </button>
         ))}
+        <select
+          value={scopeFilter}
+          onChange={(e) => setScopeFilter(e.target.value)}
+          className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-2.5 py-1.5 text-xs"
+        >
+          <option value="">All Scopes</option>
+          <option value="user">user</option>
+          <option value="project">project</option>
+          <option value="workflow">workflow</option>
+        </select>
         <div className="flex-1 flex gap-2 min-w-[200px]">
           <input
             value={search}
@@ -106,19 +140,42 @@ export const MemoryManagerView: React.FC = () => {
           <option value="short_term">short_term</option>
           <option value="knowledge">knowledge</option>
         </select>
+        <select
+          value={form.scope}
+          onChange={(e) => setForm({ ...form, scope: e.target.value })}
+          className="md:col-span-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-2 text-xs"
+        >
+          <option value="user">scope: user</option>
+          <option value="project">scope: project</option>
+          <option value="workflow">scope: workflow</option>
+        </select>
+        <input
+          value={form.project_name}
+          onChange={(e) => setForm({ ...form, project_name: e.target.value })}
+          placeholder="Project name (optional)"
+          className="md:col-span-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs"
+        />
+        <input
+          type="number"
+          min={1}
+          value={form.retention_days}
+          onChange={(e) => setForm({ ...form, retention_days: e.target.value })}
+          placeholder="Retention days"
+          className="md:col-span-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs"
+        />
         <input
           required
           value={form.key}
           onChange={(e) => setForm({ ...form, key: e.target.value })}
           placeholder="Memory key (e.g., preferred_stack)"
-          className="md:col-span-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs"
+          className="md:col-span-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs"
         />
         <input
           required
           value={form.content}
           onChange={(e) => setForm({ ...form, content: e.target.value })}
           placeholder="Context value (never enter API keys or passwords)"
-          className="md:col-span-5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs"
+          className="md:col-span-4 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs"
         />
         <button
           type="submit"
@@ -146,12 +203,21 @@ export const MemoryManagerView: React.FC = () => {
             className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/70 p-3.5 flex flex-wrap items-center justify-between gap-3"
           >
             <div className="space-y-1 min-w-0 flex-1">
-              <div className="flex items-center gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="font-mono px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-[10px]">
                   {m.layer}
                 </span>
+                {m.scope && (
+                  <span className="font-mono px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-400 text-[10px]">
+                    {m.scope}
+                    {m.project_name ? `:${m.project_name}` : ''}
+                  </span>
+                )}
                 <span className="font-semibold text-zinc-900 dark:text-zinc-100">{m.key}</span>
                 <span className="text-[11px] font-mono text-zinc-400">src: {m.source}</span>
+                {m.retention_days && (
+                  <span className="text-[10px] font-mono text-zinc-400">TTL: {m.retention_days}d</span>
+                )}
               </div>
               <p className="text-xs text-zinc-600 dark:text-zinc-300">{m.content}</p>
             </div>
@@ -328,6 +394,35 @@ export const KnowledgeBaseView: React.FC = () => {
           </div>
         ))}
       </div>
+    </div>
+  );
+};
+
+export const MemoryKnowledgeHubView: React.FC = () => {
+  const [tab, setTab] = useState<'memory' | 'knowledge'>('memory');
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-1 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-1 text-xs w-fit">
+        <button
+          type="button"
+          onClick={() => setTab('memory')}
+          className={`rounded-lg px-3 py-1 ${
+            tab === 'memory' ? 'bg-zinc-900 text-white dark:bg-violet-600' : 'text-zinc-500'
+          }`}
+        >
+          Scoped Memory Manager
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('knowledge')}
+          className={`rounded-lg px-3 py-1 ${
+            tab === 'knowledge' ? 'bg-zinc-900 text-white dark:bg-violet-600' : 'text-zinc-500'
+          }`}
+        >
+          Semantic Knowledge Search
+        </button>
+      </div>
+      {tab === 'memory' ? <MemoryManagerView /> : <KnowledgeBaseView />}
     </div>
   );
 };

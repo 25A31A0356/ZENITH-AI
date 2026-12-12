@@ -9,21 +9,31 @@ from urllib.parse import urlparse
 import httpx
 
 from backend.app.config import settings
+from backend.app.core.security import deobfuscate_secret
 from backend.app.db.models import ToolConnection
 
 
-def validate_safe_external_url(url: str) -> str:
-    """Validates HTTP(S) scheme and blocks private/link-local SSRF targets like metadata endpoints."""
+def validate_safe_external_url(url: str, *, allow_local: bool = False) -> str:
+    """Validates HTTP(S) scheme and blocks private, loopback, and cloud metadata SSRF targets."""
     parsed = urlparse(url.strip())
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError("Only valid http:// or https:// URLs are permitted.")
     host = (parsed.hostname or "").lower()
     if host in ("169.254.169.254", "metadata.google.internal"):
         raise PermissionError("Access to cloud metadata endpoint is blocked by security policy.")
+    if not allow_local and (
+        host in ("localhost", "0.0.0.0")
+        or host.endswith(".local")
+        or host.endswith(".internal")
+    ):
+        raise PermissionError("Localhost and internal hostnames are blocked by SSRF security policy.")
     try:
         ip = ipaddress.ip_address(host)
-        if ip.is_link_local:
-            raise PermissionError("Link-local IP addresses are blocked by security policy.")
+        if ip.is_link_local or (
+            not allow_local
+            and (ip.is_private or ip.is_loopback or ip.is_reserved or ip.is_multicast)
+        ):
+            raise PermissionError("Private, loopback, or link-local IP addresses are blocked by security policy.")
     except ValueError:
         pass
     return url.strip()
@@ -119,7 +129,8 @@ async def _call_github(
     conn: Optional[ToolConnection], arguments: Dict[str, Any]
 ) -> Dict[str, Any]:
     meta = (conn.config_meta if conn else None) or {}
-    token = settings.github_token or str(meta.get("token", ""))
+    raw_token = settings.github_token or str(meta.get("token", ""))
+    token = deobfuscate_secret(raw_token) if raw_token.startswith("fernet:") else raw_token
     if not token:
         return {
             "ok": False,
@@ -146,6 +157,14 @@ async def _call_github(
             resp = await client.get(f"{base}/repos/{repo}", headers=headers)
         elif action == "list_pulls":
             resp = await client.get(f"{base}/repos/{repo}/pulls", headers=headers, params={"per_page": 10})
+        elif action == "list_commits":
+            resp = await client.get(f"{base}/repos/{repo}/commits", headers=headers, params={"per_page": 10})
+        elif action == "get_tree":
+            branch = str(arguments.get("branch") or "main")
+            resp = await client.get(f"{base}/repos/{repo}/git/trees/{branch}", headers=headers, params={"recursive": "1"})
+        elif action == "get_file":
+            file_path = str(arguments.get("path") or "README.md").lstrip("/")
+            resp = await client.get(f"{base}/repos/{repo}/contents/{file_path}", headers=headers)
         else:
             resp = await client.get(f"{base}/repos/{repo}/issues", headers=headers, params={"per_page": 10})
         resp.raise_for_status()
@@ -162,7 +181,8 @@ async def _call_gmail(
     tool_id: str, conn: Optional[ToolConnection], arguments: Dict[str, Any]
 ) -> Dict[str, Any]:
     meta = (conn.config_meta if conn else None) or {}
-    access_token = str(meta.get("oauth_access_token") or "")
+    raw_tok = str(meta.get("oauth_access_token") or "")
+    access_token = deobfuscate_secret(raw_tok) if raw_tok.startswith("fernet:") else raw_tok
     if not access_token:
         return {
             "ok": False,
@@ -205,7 +225,8 @@ async def _call_google_calendar(
     conn: Optional[ToolConnection], arguments: Dict[str, Any]
 ) -> Dict[str, Any]:
     meta = (conn.config_meta if conn else None) or {}
-    access_token = str(meta.get("oauth_access_token") or "")
+    raw_tok = str(meta.get("oauth_access_token") or "")
+    access_token = deobfuscate_secret(raw_tok) if raw_tok.startswith("fernet:") else raw_tok
     if not access_token:
         return {
             "ok": False,
@@ -353,7 +374,8 @@ async def _call_youtube_upload(
     from backend.app.core.security import resolve_safe_path
 
     meta = (conn.config_meta if conn else None) or {}
-    access_token = str(meta.get("oauth_access_token") or "")
+    raw_tok = str(meta.get("oauth_access_token") or "")
+    access_token = deobfuscate_secret(raw_tok) if raw_tok.startswith("fernet:") else raw_tok
     if not access_token:
         return {
             "ok": False,
@@ -412,7 +434,8 @@ async def _call_youtube_studio_analytics(
     conn: Optional[ToolConnection], arguments: Dict[str, Any]
 ) -> Dict[str, Any]:
     meta = (conn.config_meta if conn else None) or {}
-    access_token = str(meta.get("oauth_access_token") or "")
+    raw_tok = str(meta.get("oauth_access_token") or "")
+    access_token = deobfuscate_secret(raw_tok) if raw_tok.startswith("fernet:") else raw_tok
     if not access_token:
         return {
             "ok": False,

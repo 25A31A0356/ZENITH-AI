@@ -2,7 +2,7 @@
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from backend.app.config import settings
@@ -166,8 +166,35 @@ async def seed_defaults(db: AsyncSession) -> None:
     await seed_tools(db)
 
 
+async def _ensure_upgrade_columns(conn) -> None:
+    """Ensures new columns exist on pre-existing local SQLite/Postgres databases safely."""
+    migrations = [
+        ("agent_tasks", "collaboration_trace", "TEXT DEFAULT '[]' NOT NULL"),
+        ("memory_records", "scope", "VARCHAR(32) DEFAULT 'user' NOT NULL"),
+        ("memory_records", "project_name", "VARCHAR(120)"),
+        ("memory_records", "retention_days", "INTEGER"),
+        ("memory_records", "expires_at", "DATETIME"),
+        ("workflow_runs", "checkpoint_state", "TEXT DEFAULT '{}' NOT NULL"),
+        ("workflow_runs", "paused_at", "DATETIME"),
+    ]
+    is_sqlite = settings.database_url.startswith("sqlite")
+    if is_sqlite:
+        for table, col, ddl in migrations:
+            res = await conn.execute(text(f"PRAGMA table_info({table})"))
+            cols = {row[1] for row in res.fetchall()}
+            if cols and col not in cols:
+                await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}"))
+    else:
+        for table, col, ddl in migrations:
+            pg_ddl = ddl.replace("DATETIME", "TIMESTAMPTZ").replace("TEXT DEFAULT '[]'", "JSONB DEFAULT '[]'::jsonb").replace("TEXT DEFAULT '{}'", "JSONB DEFAULT '{}'::jsonb")
+            await conn.execute(
+                text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {pg_ddl}")
+            )
+
+
 async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await _ensure_upgrade_columns(conn)
     async with AsyncSessionLocal() as db:
         await seed_defaults(db)

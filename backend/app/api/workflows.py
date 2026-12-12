@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.ai.provider import llm_gateway
 from backend.app.api.auth import get_current_user
 from backend.app.core.rate_limit import rate_limiter
-from backend.app.db.models import User, Workflow, WorkflowRun, gen_id, utcnow
+from backend.app.db.models import User, Workflow, WorkflowRun, compute_duration_ms, gen_id, utcnow
 from backend.app.db.session import AsyncSessionLocal, get_db
 from backend.app.orchestrator.engine import orchestrator
 from backend.app.schemas.api import (
@@ -66,7 +66,9 @@ def _serialize_run(run: WorkflowRun) -> Dict[str, Any]:
         "pending_approval": run.pending_approval or {},
         "final_output": run.final_output,
         "error_message": run.error_message,
+        "duration_ms": compute_duration_ms(run.started_at, run.completed_at),
         "started_at": run.started_at.isoformat() if run.started_at else None,
+        "paused_at": run.paused_at.isoformat() if getattr(run, "paused_at", None) else None,
         "completed_at": run.completed_at.isoformat() if run.completed_at else None,
         "created_at": run.created_at.isoformat() if run.created_at else None,
     }
@@ -430,6 +432,121 @@ async def approve_workflow_run(
         existing_run=run,
         approved_node_id=pending_nid if req.decision == "approve" else None,
         rejected_node_id=pending_nid if req.decision == "reject" else None,
+        tools_map=tools_map,
+    )
+    return _serialize_run(updated_run)
+
+
+@router.post("/marketplace/{template_id}/clone", status_code=201)
+async def clone_marketplace_template(
+    template_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    tpl = next((t for t in STARTER_WORKFLOW_TEMPLATES if t.get("id") == template_id), None)
+    if not tpl:
+        raise HTTPException(status_code=404, detail="Workflow template not found")
+    wf = Workflow(
+        id=gen_id("wf"),
+        user_id=current_user.id,
+        name=tpl["name"],
+        description=tpl.get("description", ""),
+        trigger_type=tpl.get("trigger_type", "manual"),
+        schedule_cron=tpl.get("schedule_cron"),
+        schedule_interval_minutes=tpl.get("schedule_interval_minutes"),
+        webhook_token=secrets.token_urlsafe(24) if tpl.get("trigger_type") == "webhook" else None,
+        is_active=True,
+        nodes=list(tpl.get("nodes") or []),
+        edges=list(tpl.get("edges") or []),
+        ai_rationale=tpl.get("ai_rationale", ""),
+        created_by_mode="template",
+    )
+    db.add(wf)
+    await db.commit()
+    await db.refresh(wf)
+    tools_map = await orchestrator._load_tools_map(db)
+    return _serialize_workflow(wf, validate_workflow_graph(wf.nodes or [], wf.edges or [], tools_map))
+
+
+@router.post("/runs/{run_id}/cancel")
+async def cancel_workflow_run(
+    run_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(
+        select(WorkflowRun).where(WorkflowRun.id == run_id, WorkflowRun.user_id == current_user.id)
+    )
+    run = res.scalar_one_or_none()
+    if not run:
+        raise HTTPException(status_code=404, detail="Workflow run not found")
+    if run.status in ("COMPLETED", "CANCELLED"):
+        return _serialize_run(run)
+    run.status = "CANCELLED"
+    run.error_message = "Cancelled by user."
+    run.completed_at = utcnow()
+    logs = list(run.execution_logs or [])
+    logs.append({"timestamp": utcnow().isoformat(), "node_id": run.current_node_id or "orchestrator", "status": "CANCELLED", "message": "Workflow run cancelled by user."})
+    run.execution_logs = logs
+    await db.commit()
+    await db.refresh(run)
+    return _serialize_run(run)
+
+
+@router.post("/runs/{run_id}/pause")
+async def pause_workflow_run(
+    run_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(
+        select(WorkflowRun).where(WorkflowRun.id == run_id, WorkflowRun.user_id == current_user.id)
+    )
+    run = res.scalar_one_or_none()
+    if not run:
+        raise HTTPException(status_code=404, detail="Workflow run not found")
+    if run.status in ("COMPLETED", "CANCELLED"):
+        raise HTTPException(status_code=400, detail="Cannot pause a completed or cancelled workflow run")
+    run.status = "PAUSED"
+    run.paused_at = utcnow()
+    await db.commit()
+    await db.refresh(run)
+    return _serialize_run(run)
+
+
+@router.post("/runs/{run_id}/retry")
+async def retry_workflow_run(
+    run_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(
+        select(WorkflowRun).where(WorkflowRun.id == run_id, WorkflowRun.user_id == current_user.id)
+    )
+    run = res.scalar_one_or_none()
+    if not run:
+        raise HTTPException(status_code=404, detail="Workflow run not found")
+    wf_res = await db.execute(select(Workflow).where(Workflow.id == run.workflow_id))
+    wf = wf_res.scalar_one_or_none()
+    if not wf:
+        raise HTTPException(status_code=404, detail="Parent workflow not found")
+
+    # Clear FAILED and downstream SKIPPED node results so retry re-runs failed steps cleanly
+    cleaned_results = {
+        nid: info
+        for nid, info in (run.node_results or {}).items()
+        if isinstance(info, dict) and info.get("status") == "COMPLETED"
+    }
+    run.node_results = cleaned_results
+    run.error_message = None
+    run.paused_at = None
+    tools_map = await orchestrator._load_tools_map(db)
+    updated_run = await workflow_executor.execute_workflow(
+        db,
+        workflow=wf,
+        user_id=current_user.id,
+        trigger_source=run.trigger_source,
+        existing_run=run,
         tools_map=tools_map,
     )
     return _serialize_run(updated_run)

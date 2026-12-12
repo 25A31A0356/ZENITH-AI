@@ -140,7 +140,7 @@ export const api = {
   }) => request<any>('/api/chat', { method: 'POST', body: JSON.stringify(payload) }),
 
   // Agent Orchestrator
-  listAgents: () => request<{ agents: Array<{ name: string; description: string }> }>('/api/agent/agents'),
+  listAgents: () => request<{ agents: any[] }>('/api/agent/agents'),
   previewPlan: (payload: { goal: string; document_ids?: string[]; execution_mode?: string }) =>
     request<any>('/api/agent/plan', { method: 'POST', body: JSON.stringify(payload) }),
   runTask: (payload: {
@@ -177,10 +177,11 @@ export const api = {
     request<{ auth_url: string; redirect_uri: string }>(`/api/tools/oauth/google/start?service=${service}`),
 
   // Memory & Files
-  listMemory: (layer?: string, query?: string) => {
+  listMemory: (layer?: string, query?: string, scope?: string) => {
     const params = new URLSearchParams();
     if (layer) params.set('layer', layer);
     if (query) params.set('query', query);
+    if (scope) params.set('scope', scope);
     const qs = params.toString();
     return request<{ memories: any[] }>(`/api/memory${qs ? `?${qs}` : ''}`);
   },
@@ -241,4 +242,94 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ decision, decision_note }),
     }),
+  cloneMarketplaceTemplate: (templateId: string) =>
+    request<any>(`/api/workflows/marketplace/${templateId}/clone`, { method: 'POST' }),
+  cancelWorkflowRun: (runId: string) =>
+    request<any>(`/api/workflows/runs/${runId}/cancel`, { method: 'POST' }),
+  pauseWorkflowRun: (runId: string) =>
+    request<any>(`/api/workflows/runs/${runId}/pause`, { method: 'POST' }),
+  retryWorkflowRun: (runId: string) =>
+    request<any>(`/api/workflows/runs/${runId}/retry`, { method: 'POST' }),
+
+  // Analytics & ZENITH Guard Security
+  getAnalyticsOverview: () => request<any>('/api/analytics/overview'),
+  getSecurityOverview: () => request<any>('/api/security/overview'),
+
+  // Research Intelligence
+  queryResearch: (payload: {
+    query: string;
+    providers?: string[];
+    max_per_provider?: number;
+    allow_simulated_fallback?: boolean;
+  }) => request<any>('/api/research/query', { method: 'POST', body: JSON.stringify(payload) }),
+  saveResearch: (payload: {
+    title: string;
+    content: string;
+    source_url?: string;
+    project_name?: string | null;
+    tags?: string[];
+  }) => request<any>('/api/research/save', { method: 'POST', body: JSON.stringify(payload) }),
+
+  // Data Lab
+  profileDataset: (docId: string) => request<any>(`/api/datalab/profile/${docId}`),
+  cleanDataset: (
+    docId: string,
+    payload: {
+      drop_duplicates: boolean;
+      fill_missing: 'none' | 'mean' | 'median' | 'zero' | 'drop_rows';
+      trim_whitespace: boolean;
+      save_as_new_document: boolean;
+    }
+  ) => request<any>(`/api/datalab/clean/${docId}`, { method: 'POST', body: JSON.stringify(payload) }),
+  exportDatasetUrl: (docId: string, format: 'markdown' | 'json' | 'csv') =>
+    `${getApiBase()}/api/datalab/export/${docId}?format=${format}`,
+
+  // Document Intelligence
+  analyzeDocument: (docId: string) => request<any>(`/api/documents/${docId}/analyze`),
+  compareDocuments: (doc_id_a: string, doc_id_b: string) =>
+    request<any>('/api/documents/compare', {
+      method: 'POST',
+      body: JSON.stringify({ doc_id_a, doc_id_b }),
+    }),
+  exportDocumentUrl: (docId: string, format: 'markdown' | 'json') =>
+    `${getApiBase()}/api/documents/${docId}/export?format=${format}`,
+
+  // Developer Studio
+  listSandboxFiles: (path?: string) =>
+    request<any>(`/api/dev/sandbox/files${path ? `?path=${encodeURIComponent(path)}` : ''}`),
+  writeSandboxFile: (path: string, content: string, approved: boolean) =>
+    request<any>('/api/dev/sandbox/write', {
+      method: 'POST',
+      body: JSON.stringify({ path, content, approved }),
+    }),
+  analyzeCode: (payload: {
+    source: 'sandbox' | 'github' | 'snippet';
+    path?: string;
+    repo?: string;
+    branch?: string;
+    code?: string;
+  }) => request<any>('/api/dev/analyze', { method: 'POST', body: JSON.stringify(payload) }),
+  inspectGitHub: (payload: {
+    repo: string;
+    action: 'get_repo' | 'get_tree' | 'get_file' | 'list_issues' | 'list_pulls' | 'list_commits';
+    path?: string;
+    branch?: string;
+  }) => request<any>('/api/dev/github/inspect', { method: 'POST', body: JSON.stringify(payload) }),
+
+  // Productivity Hub
+  listProductivity: (item_type?: string) =>
+    request<{ items: any[] }>(`/api/productivity/items${item_type ? `?item_type=${encodeURIComponent(item_type)}` : ''}`),
+  createProductivity: (payload: any) =>
+    request<any>('/api/productivity/items', { method: 'POST', body: JSON.stringify(payload) }),
+  updateProductivity: (id: string, payload: any) =>
+    request<any>(`/api/productivity/items/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteProductivity: (id: string) =>
+    request<any>(`/api/productivity/items/${id}`, { method: 'DELETE' }),
+  extractMeetingActions: (payload: {
+    title: string;
+    transcript: string;
+    create_tasks: boolean;
+    project_name?: string | null;
+  }) => request<any>('/api/productivity/meeting-extract', { method: 'POST', body: JSON.stringify(payload) }),
+  getProductivitySummary: () => request<any>('/api/productivity/daily-summary'),
 };

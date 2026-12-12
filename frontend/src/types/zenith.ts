@@ -1,16 +1,20 @@
 export type SectionId =
+  | 'overview'
   | 'chat'
+  | 'agents'
   | 'workflows'
-  | 'studio'
-  | 'activity'
-  | 'planner'
-  | 'tools'
+  | 'marketplace'
+  | 'research'
+  | 'datalab'
+  | 'documents'
+  | 'developer'
+  | 'productivity'
   | 'memory'
-  | 'knowledge'
+  | 'tools'
   | 'history'
-  | 'models'
-  | 'permissions'
-  | 'health';
+  | 'analytics'
+  | 'security'
+  | 'settings';
 
 export type TaskStatus =
   | 'PENDING'
@@ -66,6 +70,105 @@ export interface TaskStep {
   completed_at: string | null;
 }
 
+export interface AnalyticsOverview {
+  kpis: {
+    total_workflows: number;
+    active_workflows: number;
+    total_workflow_runs: number;
+    workflow_success_count: number;
+    workflow_failed_count: number;
+    avg_workflow_duration_ms: number | null;
+    total_tasks: number;
+    task_success_count: number;
+    task_failed_count: number;
+    avg_task_duration_ms: number | null;
+    successful_executions: number;
+    failed_executions: number;
+    registered_agents: number;
+    active_agents: number;
+    connected_integrations: number;
+    simulated_integrations: number;
+    uploaded_documents: number;
+    memory_records: number;
+    productivity_items: number;
+  };
+  agent_usage: Array<{ agent: string; executions: number }>;
+  workflow_performance: Array<{
+    workflow_id: string;
+    name: string;
+    runs: number;
+    completed: number;
+    failed: number;
+    avg_duration_ms: number | null;
+  }>;
+  recent_errors: Array<{
+    id: string;
+    stage: string;
+    agent_name: string;
+    status: string;
+    message: string;
+    timestamp: string | null;
+  }>;
+  charts: Record<string, any>;
+}
+
+export interface SecurityOverview {
+  rbac_role: string;
+  user_email: string;
+  rate_limit_per_minute: number;
+  encrypted_provider_keys: number;
+  encrypted_oauth_tokens: number;
+  injection_alerts_total: number;
+  flagged_documents: Array<{
+    id: string;
+    filename: string;
+    warnings_count: number;
+    warnings: Array<Record<string, any>>;
+  }>;
+  pending_approvals_count: number;
+  policies: PermissionPolicy[];
+  audit_events: Array<{
+    id: string;
+    stage: string;
+    agent_name: string;
+    permission_level: string;
+    status: string;
+    message: string;
+    timestamp: string | null;
+  }>;
+}
+
+export interface ProductivityItem {
+  id: string;
+  item_type: 'task' | 'project' | 'reminder' | 'study_plan' | 'meeting_note';
+  title: string;
+  description: string;
+  status: 'todo' | 'in_progress' | 'done';
+  priority: 'low' | 'medium' | 'high';
+  project_name: string | null;
+  due_at: string | null;
+  action_items: string[];
+  metadata: Record<string, any>;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface WorkflowTemplate {
+  id: string;
+  name: string;
+  category?: string;
+  description: string;
+  trigger_type: 'manual' | 'schedule' | 'webhook';
+  schedule_cron?: string | null;
+  input_requirements?: string[];
+  agents?: string[];
+  expected_output?: string;
+  permissions?: string[];
+  nodes: CanonicalWorkflowNode[];
+  edges: CanonicalWorkflowEdge[];
+  ai_rationale?: string;
+}
+
 export interface ApprovalRequest {
   id: string;
   task_id?: string;
@@ -113,9 +216,29 @@ export interface AgentTask {
   created_at: string | null;
   started_at: string | null;
   completed_at: string | null;
+  duration_ms?: number | null;
+  collaboration_trace?: Array<{
+    from_agent: string;
+    to_agent: string;
+    message_type: string;
+    step_order?: number;
+    summary: string;
+    timestamp: string;
+  }>;
   steps?: TaskStep[];
   approvals?: ApprovalRequest[];
   logs?: ExecutionLog[];
+}
+
+export interface AgentSpec {
+  name: string;
+  category?: string;
+  description: string;
+  capabilities?: string[];
+  allowed_tools?: string[];
+  permission_level?: PermissionLevel;
+  input_schema?: Record<string, any>;
+  output_schema?: Record<string, any>;
 }
 
 export interface ToolItem {
@@ -143,6 +266,10 @@ export interface ToolItem {
 export interface MemoryRecord {
   id: string;
   layer: 'short_term' | 'long_term' | 'knowledge';
+  scope?: 'user' | 'project' | 'workflow';
+  project_name?: string | null;
+  retention_days?: number | null;
+  expires_at?: string | null;
   key: string;
   content: string;
   source: string;
@@ -284,4 +411,103 @@ export interface WorkflowRun {
   error_message: string | null;
   started_at: string | null;
   completed_at: string | null;
+}
+
+export interface AnalyticsOverview {
+  kpis: {
+    total_workflows: number;
+    active_workflows: number;
+    total_workflow_runs: number;
+    workflow_success_count: number;
+    workflow_failed_count: number;
+    avg_workflow_duration_ms: number | null;
+    total_tasks: number;
+    task_success_count: number;
+    task_failed_count: number;
+    avg_task_duration_ms: number | null;
+    successful_executions: number;
+    failed_executions: number;
+    registered_agents: number;
+    active_agents: number;
+    connected_integrations: number;
+    simulated_integrations: number;
+    uploaded_documents: number;
+    memory_records: number;
+    productivity_items: number;
+  };
+  agent_usage: Array<{ agent: string; executions: number }>;
+  workflow_performance: Array<{
+    workflow_id: string;
+    name: string;
+    runs: number;
+    completed: number;
+    failed: number;
+    avg_duration_ms: number | null;
+  }>;
+  recent_errors: Array<{
+    id: string;
+    stage: string;
+    agent_name: string;
+    status: string;
+    message: string;
+    timestamp: string | null;
+  }>;
+  charts: Record<string, any>;
+}
+
+export interface SecurityOverview {
+  rbac_role: string;
+  user_email: string;
+  rate_limit_per_minute: number;
+  encrypted_provider_keys: number;
+  encrypted_oauth_tokens: number;
+  injection_alerts_total: number;
+  flagged_documents: Array<{
+    id: string;
+    filename: string;
+    warnings_count: number;
+    warnings: Array<Record<string, any>>;
+  }>;
+  pending_approvals_count: number;
+  policies: PermissionPolicy[];
+  audit_events: Array<{
+    id: string;
+    stage: string;
+    agent_name: string;
+    permission_level: string;
+    status: string;
+    message: string;
+    timestamp: string | null;
+  }>;
+}
+
+export interface ProductivityItem {
+  id: string;
+  item_type: 'task' | 'project' | 'reminder' | 'study_plan' | 'meeting_note';
+  title: string;
+  description: string;
+  status: 'todo' | 'in_progress' | 'done';
+  priority: 'low' | 'medium' | 'high';
+  project_name: string | null;
+  due_at: string | null;
+  action_items: string[];
+  metadata: Record<string, any>;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface WorkflowTemplate {
+  id: string;
+  name: string;
+  category?: string;
+  description: string;
+  trigger_type: 'manual' | 'schedule' | 'webhook';
+  schedule_cron?: string | null;
+  input_requirements?: string[];
+  agents?: string[];
+  expected_output?: string;
+  permissions?: string[];
+  nodes: CanonicalWorkflowNode[];
+  edges: CanonicalWorkflowEdge[];
+  ai_rationale?: string;
 }

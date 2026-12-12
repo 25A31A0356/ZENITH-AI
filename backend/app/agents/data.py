@@ -21,6 +21,9 @@ class DataAgent(BaseSpecializedAgent):
         "You are the ZENITH DataAgent. Analyze CSV, Excel, and JSON datasets accurately using "
         "verified calculations, detect trends, and emit structured chart specs."
     )
+    capabilities = ["dataset_profiling", "descriptive_statistics", "anomaly_detection", "chart_generation"]
+    allowed_tools = ["file_processor", "data_analyzer", "postgres_query"]
+    permission_level = "READ"
 
     async def run(self, ctx: AgentStepInput) -> Dict[str, Any]:
         doc_ids = ctx.document_ids or []

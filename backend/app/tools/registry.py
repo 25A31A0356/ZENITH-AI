@@ -4,8 +4,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.config import settings
+from backend.app.core.security import obfuscate_secret
 from backend.app.db.models import ToolConnection, ToolRegistry, gen_id, utcnow
 from backend.app.schemas.api import ToolConnectRequest, ToolRegisterRequest
+from backend.app.tools.adapters import validate_safe_external_url
 
 
 BUILTIN_TOOL_DEFINITIONS: List[Dict[str, Any]] = [
@@ -542,7 +544,7 @@ class ToolRegistryService:
             tool.is_simulated = True
             conn.last_error = None
         elif req.endpoint_url:
-            conn.endpoint_url = req.endpoint_url.strip()
+            conn.endpoint_url = validate_safe_external_url(req.endpoint_url.strip())
             conn.status = "connected"
             tool.is_simulated = False
             conn.last_error = None
@@ -553,7 +555,12 @@ class ToolRegistryService:
 
         if req.config_meta:
             merged = dict(conn.config_meta or {})
-            merged.update(req.config_meta)
+            secret_fields = {"token", "oauth_access_token", "oauth_refresh_token", "api_key", "secret"}
+            for k, v in req.config_meta.items():
+                if k in secret_fields and isinstance(v, str) and v.strip() and not v.startswith("fernet:"):
+                    merged[k] = obfuscate_secret(v.strip())
+                else:
+                    merged[k] = v
             conn.config_meta = merged
         conn.last_checked_at = utcnow()
         await db.commit()

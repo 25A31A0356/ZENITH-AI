@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.auth import get_current_user
 from backend.app.config import settings
-from backend.app.core.security import create_access_token, decode_access_token
+from backend.app.core.security import create_access_token, decode_access_token, obfuscate_secret
 from backend.app.db.models import ToolConnection, ToolRegistry, User, utcnow
 from backend.app.db.session import get_db
 from backend.app.schemas.api import ToolConnectRequest, ToolRegisterRequest
@@ -260,9 +260,9 @@ async def google_oauth_callback(
         conn = c_res.scalar_one_or_none()
         if conn:
             meta = dict(conn.config_meta or {})
-            meta["oauth_access_token"] = access_token
+            meta["oauth_access_token"] = obfuscate_secret(access_token)
             if refresh_token:
-                meta["oauth_refresh_token"] = refresh_token
+                meta["oauth_refresh_token"] = obfuscate_secret(refresh_token)
             conn.config_meta = meta
             conn.status = "connected"
             conn.last_error = None

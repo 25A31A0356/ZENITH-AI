@@ -22,20 +22,23 @@ ZENITH AI is a production-oriented, modular Agentic AI platform that converts na
 │   │   ├── env.py
 │   │   └── versions/
 │   │       ├── 0001_initial_schema.py
-│   │       └── 0002_pgvector_support.py
+│   │       ├── 0002_pgvector_support.py
+│   │       ├── 0003_workflows.py
+│   │       └── 0004_platform_upgrade.py
 │   ├── app/
 │   │   ├── main.py                # FastAPI entrypoint, SSE & WebSocket streams
 │   │   ├── config.py              # Environment-driven Pydantic settings
 │   │   ├── ai/                    # Provider-independent LLM gateway & prompts
-│   │   ├── agents/                # 7 modular specialized agents + router
-│   │   ├── api/                   # Auth, Chat, Agent, Tools, Memory, Files, Permissions, System
+│   │   ├── agents/                # 12+ modular specialized agents + collaboration router
+│   │   ├── api/                   # Auth, Chat, Agent, Tools, Memory, Files, DataLab, Documents, Research, DevStudio, Productivity, Analytics/Guard, Workflows
 │   │   ├── core/                  # JWT/Fernet security, path guard, injection scan, rate limit
 │   │   ├── db/                    # Async SQLAlchemy ORM models & seeding
-│   │   ├── memory/                # 3-layer memory manager, document parsers, pgvector search
+│   │   ├── memory/                # Scoped 3-layer memory manager, document parsers, pgvector search
 │   │   ├── orchestrator/          # 11-stage pipeline, DAG planner, execution states
 │   │   ├── schemas/               # Request/response Pydantic schemas
+│   │   ├── workflows/             # Visual Workflow Engine, Marketplace blueprints, scheduler & AI generator
 │   │   └── tools/                 # Universal Tool Registry, simulated tools, REST & MCP adapters
-│   └── tests/                     # Phase 2–10 unit, API, security & E2E tests
+│   └── tests/                     # Phase 2–10 + platform upgrade unit, API, security & E2E tests
 └── frontend/
     ├── Dockerfile
     ├── nginx.conf
@@ -44,7 +47,7 @@ ZENITH AI is a production-oriented, modular Agentic AI platform that converts na
     ├── vite.config.ts
     └── src/
         ├── api/                   # Typed API client
-        ├── components/            # Dashboard views, Visual Workflow Builder, Content Studio
+        ├── components/            # 16-section Dashboard, Overview, Data Lab, Doc Intel, Research, Dev Studio, Productivity, Marketplace, Workflow Studio
         ├── store/                 # Zustand workflow graph & execution store
         ├── test/                  # Vitest + React Testing Library specs
         └── types/                 # TypeScript domain interfaces
@@ -65,6 +68,7 @@ ZENITH AI is a production-oriented, modular Agentic AI platform that converts na
 - [x] **PHASE 9**: React/TypeScript dashboard (Dark/Light theme) + Visual Drag-and-Drop Workflow Builder (`@xyflow/react`, AI-to-Graph generation, conditional branching, approvals, scheduled/webhook triggers)
 - [x] **PHASE 10**: Verification, Fernet secret hardening, tenant isolation, and E2E tests
 - [x] **PHASE 11**: Docker setup (`pgvector` + FastAPI + Vite/Nginx) and deployment documentation
+- [x] **UPGRADE**: 16-section Platform Workspace, 12+ Collaborative Agents (`PlanningAgent`, `VisionAgent`, `WorkflowAutomationAgent`, `SecurityAgent`, `KnowledgeManagementAgent`), Workflow Marketplace (14+ templates), Data Lab, Document Intelligence, Research Intelligence, Developer Studio, Productivity Hub, Scoped/Retention Memory, Real Persisted Analytics & ZENITH Guard Security Center (see `PROJECT_AUDIT.md`, `IMPLEMENTATION_STATUS.md`, `DEPLOYMENT_GUIDE.md`)
 
 ---
 
@@ -160,4 +164,4 @@ External integrations remain explicitly `disconnected` until credentials/endpoin
 - **GitHub Pages UI ([pages.yml](.github/workflows/pages.yml)):** Deploys the static React UI to `https://25a31a0356.github.io/ZENITH-AI/`. Since GitHub Pages cannot run Python/FastAPI, connect a live backend URL (Render or Cloudflare Quick Tunnel) via **Backend Server URL** on the sign-in card or append `?backend=https://your-backend-url`.
 - **Permanent Full-Stack Cloud Hosting ([render.yaml](render.yaml)):** Connect `https://github.com/25A31A0356/ZENITH-AI` as a Render Blueprint to serve both FastAPI + built React UI together on one HTTPS URL. *(For persistent data across free-tier restarts, set `DATABASE_URL` to a PostgreSQL database.)*
 - **1-Click GitHub Codespaces (`.devcontainer/`):** Open `https://codespaces.new/25A31A0356/ZENITH-AI` and run `./.devcontainer/start-zenith.sh` to launch both FastAPI (`:8000`) and Vite (`:5173`) in the browser.
-- **Automated CI ([ci.yml](.github/workflows/ci.yml)):** Every push and pull request to `main` runs Alembic migrations + `python -m pytest -v` (`36` backend tests) and `npm ci && npm run build && npm test` (`tsc`, `vite build`, `vitest`).
+- **Automated CI ([ci.yml](.github/workflows/ci.yml)):** Every push and pull request to `main` runs Alembic migrations + `python -m pytest -v` (`44` backend tests) and `npm ci && npm run build && npm test` (`tsc`, `vite build`, `vitest`).

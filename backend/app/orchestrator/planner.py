@@ -11,12 +11,17 @@ from backend.app.ai.provider import llm_gateway
 MAX_PLAN_STEPS = 10
 
 VALID_AGENTS = {
+    "PlanningAgent",
     "ResearchAgent",
     "CodingAgent",
     "EducationAgent",
     "DataAgent",
     "DocumentAgent",
     "ProductivityAgent",
+    "VisionAgent",
+    "WorkflowAutomationAgent",
+    "SecurityAgent",
+    "KnowledgeManagementAgent",
     "VerificationAgent",
     "ContentStrategistAgent",
     "GoogleFlowAgent",
@@ -132,10 +137,15 @@ def analyze_input_understanding(
     }
 
 
-def classify_intent(goal: str, document_ids: Optional[List[str]] = None) -> Dict[str, str]:
+def classify_intent(
+    goal: str,
+    document_ids: Optional[List[str]] = None,
+    document_types: Optional[List[str]] = None,
+) -> Dict[str, str]:
     """Classifies primary domain and whether multi-step specialized orchestration is required."""
     lower = goal.lower()
     has_docs = bool(document_ids)
+    ext_set = {str(t).lower().lstrip(".") for t in (document_types or []) if t}
 
     scores: Dict[str, int] = {
         "content_creator": 0,
@@ -145,6 +155,10 @@ def classify_intent(goal: str, document_ids: Optional[List[str]] = None) -> Dict
         "data": 0,
         "document": 0,
         "productivity": 0,
+        "vision": 0,
+        "workflow_automation": 0,
+        "security": 0,
+        "knowledge": 0,
     }
 
     keyword_map = {
@@ -162,12 +176,13 @@ def classify_intent(goal: str, document_ids: Optional[List[str]] = None) -> Dict
             "test", "pytest", "function", "api", "github", "repository", "script",
         ],
         "education": [
-            "explain", "teach", "learn", "study plan", "curriculum", "exercise",
-            "homework", "concept", "tutorial", "quiz", "syllabus", "derive",
+            "explain", "teach", "learn", "study plan", "study", "curriculum", "exercise",
+            "homework", "concept", "tutorial", "quiz", "syllabus", "derive", "4-week", "project plan",
         ],
         "data": [
             "csv", "excel", "xlsx", "dataset", "statistics", "mean", "median",
             "chart", "plot", "trend", "correlation", "analytics", "calculate", "json data",
+            "manufacturing", "anomaly", "profile data",
         ],
         "document": [
             "pdf", "docx", "document", "summarize", "extract", "contract",
@@ -177,6 +192,23 @@ def classify_intent(goal: str, document_ids: Optional[List[str]] = None) -> Dict
             "schedule", "calendar", "meeting", "email", "gmail", "draft email",
             "todo", "task list", "prioritize", "agenda", "reminder", "plan my",
         ],
+        "vision": [
+            "image", "screenshot", "photo", "picture", "png", "jpg", "webp",
+            "vision", "ocr", "visual inspection", "diagram",
+        ],
+        "workflow_automation": [
+            "build workflow", "create workflow", "workflow graph", "automation pipeline",
+            "cron", "webhook trigger", "workflow node", "automate ", "reusable template", "save workflow",
+        ],
+        "security": [
+            "security audit", "security guard", "security check", "prompt injection",
+            "ignore previous", "secret scan", "ssrf", "rbac",
+            "vulnerability", "zenith guard", "permission audit", "injection",
+        ],
+        "knowledge": [
+            "knowledge base", "knowledge memory", "organize memory", "recall memory",
+            "saved notes", "project memory",
+        ],
     }
 
     for domain, kws in keyword_map.items():
@@ -184,7 +216,19 @@ def classify_intent(goal: str, document_ids: Optional[List[str]] = None) -> Dict
             if kw in lower:
                 scores[domain] += 1
 
-    if has_docs and scores["data"] == 0:
+    # Explicit natural-language workflow creation requests ("Create a workflow that...", "Generate a workflow...")
+    if re.search(r"\b(create|build|design|generate|make|convert)\b.{0,28}\bworkflow\b", lower):
+        scores["workflow_automation"] += 6
+
+    # Attached media modality boosts (never override explicit document or workflow requests)
+    if ext_set & {"png", "jpg", "jpeg", "webp"}:
+        scores["vision"] += 5
+    elif ext_set & {"csv", "xlsx", "xls"} and scores["document"] == 0:
+        scores["data"] += 2
+    elif ext_set & {"pdf", "docx"} and scores["data"] == 0:
+        scores["document"] += 2
+
+    if has_docs and scores["data"] == 0 and scores["vision"] == 0 and scores["workflow_automation"] == 0:
         scores["document"] += 2
 
     best_domain = max(scores, key=lambda k: scores[k])
@@ -285,6 +329,7 @@ class TaskPlanner:
         *,
         goal: str,
         document_ids: Optional[List[str]] = None,
+        document_types: Optional[List[str]] = None,
         execution_mode: str = "adaptive",
         llm_config: Optional[Dict[str, Any]] = None,
         available_tools: Optional[Dict[str, Dict[str, Any]]] = None,
@@ -292,7 +337,7 @@ class TaskPlanner:
         plan_override: Optional[List[Dict[str, Any]]] = None,
     ) -> PlanBundle:
         understanding = analyze_input_understanding(goal, document_ids)
-        intent = classify_intent(goal, document_ids)
+        intent = classify_intent(goal, document_ids, document_types=document_types)
         tools_map = available_tools or {}
 
         if plan_override:
@@ -442,6 +487,10 @@ class TaskPlanner:
                 "research": "ResearchAgent",
                 "document": "DocumentAgent",
                 "productivity": "ProductivityAgent",
+                "vision": "VisionAgent",
+                "workflow_automation": "WorkflowAutomationAgent",
+                "security": "SecurityAgent",
+                "knowledge": "KnowledgeManagementAgent",
                 "general": "GeneralAssistant",
             }
             chosen = agent_map.get(intent_category, "GeneralAssistant")
@@ -661,33 +710,159 @@ class TaskPlanner:
                 )
             )
         elif intent_category == "data":
+            wants_collab_report = any(k in lower for k in ("report", "manufacturing", "summary", "executive"))
+            if wants_collab_report:
+                steps = [
+                    PlannedStepSpec(
+                        step_order=1,
+                        description="Decompose dataset analysis objectives, KPIs, and verification checks",
+                        selected_agent="PlanningAgent",
+                        selected_tools=[],
+                        dependencies=[],
+                        permission_level="READ",
+                        input_params={"goal": goal},
+                    ),
+                    PlannedStepSpec(
+                        step_order=2,
+                        description="Analyze structured dataset, summary statistics, and anomaly/chart metrics",
+                        selected_agent="DataAgent",
+                        selected_tools=["data_analyzer"] if "data_analyzer" in tools_map else [],
+                        dependencies=[1],
+                        permission_level="READ",
+                        parallel_safe=parallel_ok,
+                        input_params={"document_ids": document_ids, "goal": goal},
+                    ),
+                    PlannedStepSpec(
+                        step_order=3,
+                        description="Synthesize structured findings report from dataset analytics",
+                        selected_agent="DocumentAgent",
+                        selected_tools=[],
+                        dependencies=[2],
+                        permission_level="READ",
+                        input_params={"document_ids": document_ids, "goal": goal},
+                    ),
+                    PlannedStepSpec(
+                        step_order=4,
+                        description="Verify numerical accuracy, evidence links, and multi-agent consensus",
+                        selected_agent="VerificationAgent",
+                        selected_tools=[],
+                        dependencies=[2, 3],
+                        permission_level="READ",
+                        input_params={"verify_target_step": 3},
+                    ),
+                ]
+            else:
+                steps = [
+                    PlannedStepSpec(
+                        step_order=1,
+                        description="Load structured dataset (CSV/Excel/JSON) and inspect schema and data quality",
+                        selected_agent="DataAgent",
+                        selected_tools=["file_processor"] if "file_processor" in tools_map else [],
+                        dependencies=[],
+                        permission_level="READ",
+                        input_params={"document_ids": document_ids, "goal": goal},
+                    ),
+                    PlannedStepSpec(
+                        step_order=2,
+                        description="Compute summary statistics, trends, and structured chart datasets",
+                        selected_agent="DataAgent",
+                        selected_tools=["data_analyzer"] if "data_analyzer" in tools_map else [],
+                        dependencies=[1],
+                        permission_level="READ",
+                        input_params={"document_ids": document_ids, "goal": goal},
+                    ),
+                    PlannedStepSpec(
+                        step_order=3,
+                        description="Validate computed calculations and inspect analytical report completeness",
+                        selected_agent="VerificationAgent",
+                        selected_tools=[],
+                        dependencies=[2],
+                        permission_level="READ",
+                        input_params={"verify_target_step": 2},
+                    ),
+                ]
+        elif intent_category == "vision":
             steps = [
                 PlannedStepSpec(
                     step_order=1,
-                    description="Load structured dataset (CSV/Excel/JSON) and inspect schema and data quality",
-                    selected_agent="DataAgent",
-                    selected_tools=["file_processor"] if "file_processor" in tools_map else [],
+                    description="Inspect attached visual assets or scanned PDFs via VisionAgent",
+                    selected_agent="VisionAgent",
+                    selected_tools=[],
                     dependencies=[],
                     permission_level="READ",
                     input_params={"document_ids": document_ids, "goal": goal},
                 ),
                 PlannedStepSpec(
                     step_order=2,
-                    description="Compute summary statistics, trends, and structured chart datasets",
-                    selected_agent="DataAgent",
-                    selected_tools=["data_analyzer"] if "data_analyzer" in tools_map else [],
+                    description="Verify visual inspection evidence and limitations",
+                    selected_agent="VerificationAgent",
+                    selected_tools=[],
                     dependencies=[1],
+                    permission_level="READ",
+                    input_params={"verify_target_step": 1},
+                ),
+            ]
+        elif intent_category == "workflow_automation":
+            steps = [
+                PlannedStepSpec(
+                    step_order=1,
+                    description="Synthesize, validate, and save executable workflow DAG from user goal",
+                    selected_agent="WorkflowAutomationAgent",
+                    selected_tools=[],
+                    dependencies=[],
+                    permission_level="READ",
+                    input_params={"goal": goal, "document_ids": document_ids},
+                ),
+                PlannedStepSpec(
+                    step_order=2,
+                    description="Verify workflow DAG structure, tools, and approval gates",
+                    selected_agent="VerificationAgent",
+                    selected_tools=[],
+                    dependencies=[1],
+                    permission_level="READ",
+                    input_params={"verify_target_step": 1},
+                ),
+            ]
+        elif intent_category == "security":
+            steps = [
+                PlannedStepSpec(
+                    step_order=1,
+                    description="Run ZENITH Guard scan for prompt injections, secrets, and policy posture",
+                    selected_agent="SecurityAgent",
+                    selected_tools=[],
+                    dependencies=[],
                     permission_level="READ",
                     input_params={"document_ids": document_ids, "goal": goal},
                 ),
                 PlannedStepSpec(
-                    step_order=3,
-                    description="Validate computed calculations and inspect analytical report completeness",
+                    step_order=2,
+                    description="Verify security findings and policy status",
                     selected_agent="VerificationAgent",
                     selected_tools=[],
-                    dependencies=[2],
+                    dependencies=[1],
                     permission_level="READ",
-                    input_params={"verify_target_step": 2},
+                    input_params={"verify_target_step": 1},
+                ),
+            ]
+        elif intent_category == "knowledge":
+            steps = [
+                PlannedStepSpec(
+                    step_order=1,
+                    description="Retrieve and organize user/project/workflow knowledge memories",
+                    selected_agent="KnowledgeManagementAgent",
+                    selected_tools=[],
+                    dependencies=[],
+                    permission_level="READ",
+                    input_params={"document_ids": document_ids, "goal": goal},
+                ),
+                PlannedStepSpec(
+                    step_order=2,
+                    description="Verify retrieved knowledge evidence",
+                    selected_agent="VerificationAgent",
+                    selected_tools=[],
+                    dependencies=[1],
+                    permission_level="READ",
+                    input_params={"verify_target_step": 1},
                 ),
             ]
         elif intent_category == "document" or document_ids:

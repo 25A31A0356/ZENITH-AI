@@ -155,6 +155,16 @@ def contains_secret_like_content(text: str) -> bool:
     return any(re.search(p, text) for p in secret_patterns)
 
 
+def redact_secrets(text: str) -> str:
+    """Masks query ?key= params, Bearer tokens, and provider key patterns before returning errors."""
+    if not text:
+        return ""
+    masked = re.sub(r"([?&](?:key|api_key|token|access_token)=)[^&\s'\"\\]+", r"\1[REDACTED]", text, flags=re.IGNORECASE)
+    masked = re.sub(r"(Bearer\s+)[A-Za-z0-9._\-]+", r"\1[REDACTED]", masked, flags=re.IGNORECASE)
+    masked = re.sub(r"\b(?:sk-[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{16,}|AQ\.[0-9A-Za-z_-]{12,}|ghp_[A-Za-z0-9_-]{12,})", "[REDACTED_KEY]", masked)
+    return masked
+
+
 def extract_bearer_user_dependency():
     """Returns async FastAPI dependency resolving authenticated User."""
     from backend.app.db.session import get_db

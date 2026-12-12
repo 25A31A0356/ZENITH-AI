@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.auth import get_current_user
 from backend.app.config import settings
-from backend.app.core.security import mask_secret, obfuscate_secret
+from backend.app.core.security import mask_secret, obfuscate_secret, redact_secrets
 from backend.app.db.models import (
     AgentTask,
     ExecutionLog,
@@ -112,7 +112,23 @@ async def update_model_config(
     cfg.max_tokens = req.max_tokens
     cfg.updated_at = utcnow()
     if req.api_key is not None and req.api_key.strip():
-        cfg.api_key_encrypted = obfuscate_secret(req.api_key.strip())
+        clean_key = req.api_key.strip()
+        if req.provider == "gemini" and clean_key.startswith("sk-"):
+            raise HTTPException(
+                status_code=400,
+                detail="The supplied key starts with 'sk-' (OpenAI format) rather than a Google Gemini key.",
+            )
+        if req.provider == "openai" and clean_key.startswith(("AIza", "gsk_")):
+            raise HTTPException(
+                status_code=400,
+                detail="The supplied key format does not match OpenAI API keys.",
+            )
+        if req.provider == "groq" and not clean_key.startswith("gsk_"):
+            raise HTTPException(
+                status_code=400,
+                detail="Groq API keys normally start with 'gsk_'. Check provider selection.",
+            )
+        cfg.api_key_encrypted = obfuscate_secret(clean_key)
         if req.provider == "gemini":
             gf_res = await db.execute(
                 select(ToolConnection).where(ToolConnection.tool_id == "google_flow")
@@ -188,7 +204,7 @@ async def test_model_provider(
         "message": (
             f"Connected to {provider} ({res['model_used']})."
             if res["live_api"]
-            else f"Connection failed: {res.get('error', 'Check credentials or endpoint.')}"
+            else f"Connection failed: {redact_secrets(str(res.get('error', 'Check credentials or endpoint.')))}"
         ),
     }
 

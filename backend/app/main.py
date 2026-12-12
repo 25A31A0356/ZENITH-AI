@@ -8,16 +8,23 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.app.api.agent import router as agent_router
+from backend.app.api.analytics import router as analytics_router
 from backend.app.api.auth import router as auth_router
 from backend.app.api.chat import router as chat_router
+from backend.app.api.datalab import router as datalab_router
+from backend.app.api.dev_studio import router as dev_router
+from backend.app.api.documents import router as documents_router
 from backend.app.api.files import router as files_router
+from backend.app.api.intelligence import router as intelligence_router
 from backend.app.api.memory import router as memory_router
 from backend.app.api.permissions import router as permissions_router
+from backend.app.api.productivity import router as productivity_router
 from backend.app.api.system import router as system_router
 from backend.app.api.tools import router as tools_router
 from backend.app.api.workflows import router as workflows_router
 from backend.app.config import ROOT_DIR, settings
 from backend.app.core.events import event_bus
+from backend.app.core.security import decode_access_token
 from backend.app.db.models import utcnow
 from backend.app.db.session import init_db
 from backend.app.workflows.scheduler import workflow_scheduler
@@ -56,11 +63,28 @@ app.include_router(files_router)
 app.include_router(permissions_router)
 app.include_router(system_router)
 app.include_router(workflows_router)
+app.include_router(datalab_router)
+app.include_router(documents_router)
+app.include_router(intelligence_router)
+app.include_router(dev_router)
+app.include_router(productivity_router)
+app.include_router(analytics_router)
+
+
+def _resolve_stream_user(token: str = "") -> str | None:
+    if not token:
+        return None
+    try:
+        payload = decode_access_token(token)
+        return payload.get("sub")
+    except Exception:
+        return None
 
 
 @app.get("/api/events/stream")
-async def sse_events():
-    q = event_bus.subscribe()
+async def sse_events(token: str = ""):
+    user_id = _resolve_stream_user(token)
+    q = event_bus.subscribe(user_id=user_id)
 
     async def generator():
         try:
@@ -68,7 +92,7 @@ async def sse_events():
                 {
                     "type": "connected",
                     "timestamp": utcnow().isoformat(),
-                    "payload": {"app": settings.app_name},
+                    "payload": {"app": settings.app_name, "scoped": bool(user_id)},
                 }
             )
             while True:
@@ -84,9 +108,9 @@ async def sse_events():
 
 
 @app.websocket("/ws/events")
-async def ws_events(websocket: WebSocket):
+async def ws_events(websocket: WebSocket, token: str = ""):
     await websocket.accept()
-    q = event_bus.subscribe()
+    q = event_bus.subscribe(user_id=_resolve_stream_user(token))
     try:
         while True:
             msg = await q.get()

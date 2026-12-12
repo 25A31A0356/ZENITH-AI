@@ -89,17 +89,23 @@ class ToolConnectRequest(BaseModel):
 
 class MemoryCreateRequest(BaseModel):
     layer: str = Field(default="long_term", pattern="^(short_term|long_term|knowledge)$")
+    scope: str = Field(default="user", pattern="^(user|project|workflow)$")
+    project_name: Optional[str] = Field(default=None, max_length=120)
     key: str = Field(..., min_length=1, max_length=200)
     content: str = Field(..., min_length=1, max_length=8000)
     source: str = "user"
     approved_by_user: bool = True
+    retention_days: Optional[int] = Field(default=None, ge=1, le=3650)
     tags: List[str] = Field(default_factory=list)
 
 
 class MemoryUpdateRequest(BaseModel):
     key: Optional[str] = Field(default=None, min_length=1, max_length=200)
     content: Optional[str] = Field(default=None, min_length=1, max_length=8000)
+    scope: Optional[str] = Field(default=None, pattern="^(user|project|workflow)$")
+    project_name: Optional[str] = Field(default=None, max_length=120)
     approved_by_user: Optional[bool] = None
+    retention_days: Optional[int] = Field(default=None, ge=1, le=3650)
     tags: Optional[List[str]] = None
 
 

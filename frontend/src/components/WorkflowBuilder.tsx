@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { useWorkflowStore } from '../store/workflowStore';
-import { ToolItem, WorkflowDefinition, WorkflowPaletteItem } from '../types/zenith';
+import { ToolItem, UploadedDoc, WorkflowDefinition, WorkflowPaletteItem } from '../types/zenith';
 import { StatusBadge } from './StatusBadge';
 import { DataChart } from './DataChart';
 
@@ -110,7 +110,7 @@ const ZenithFlowNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             className="!h-2.5 !w-2.5 !bg-amber-500 !border-zinc-950"
           />
         </>
-      ) : (
+      ) : d.node_type === 'end' ? null : (
         <Handle
           type="source"
           position={Position.Right}
@@ -123,7 +123,9 @@ const ZenithFlowNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
 const NODE_TYPES = { zenithNode: ZenithFlowNode };
 
-const WorkflowBuilderInner: React.FC = () => {
+const WorkflowBuilderInner: React.FC<{ initialWorkflowId?: string | null }> = ({
+  initialWorkflowId,
+}) => {
   const store = useWorkflowStore();
   const { screenToFlowPosition } = useReactFlow();
 
@@ -131,6 +133,8 @@ const WorkflowBuilderInner: React.FC = () => {
   const [templates, setTemplates] = useState<any[]>([]);
   const [savedWorkflows, setSavedWorkflows] = useState<WorkflowDefinition[]>([]);
   const [tools, setTools] = useState<ToolItem[]>([]);
+  const [uploadedFiles, setUploadedFiles] = useState<UploadedDoc[]>([]);
+  const [selectedDocId, setSelectedDocId] = useState('');
   const [paletteSearch, setPaletteSearch] = useState('');
   const [aiPrompt, setAiPrompt] = useState('');
   const [bottomTab, setBottomTab] = useState<'output' | 'nodes' | 'logs'>('output');
@@ -142,15 +146,17 @@ const WorkflowBuilderInner: React.FC = () => {
 
   const loadWorkspaceData = async () => {
     try {
-      const [catRes, listRes, toolsRes] = await Promise.all([
+      const [catRes, listRes, toolsRes, filesRes] = await Promise.all([
         api.getWorkflowCatalog(),
         api.listWorkflows(),
         api.listTools(),
+        api.listFiles().catch(() => ({ files: [] })),
       ]);
       setPalette(catRes.node_palette || []);
       setTemplates(catRes.templates || []);
       setSavedWorkflows(listRes.workflows || []);
       setTools(toolsRes.tools || []);
+      setUploadedFiles(filesRes.files || []);
     } catch (err: any) {
       setError(err.message);
     }
@@ -159,6 +165,19 @@ const WorkflowBuilderInner: React.FC = () => {
   useEffect(() => {
     loadWorkspaceData();
   }, []);
+
+  useEffect(() => {
+    if (!initialWorkflowId) return;
+    api
+      .getWorkflow(initialWorkflowId)
+      .then((wf) => {
+        store.loadCanonicalGraph(wf);
+        setValidation(wf.validation || null);
+        if (wf.runs?.length) store.setActiveRun(wf.runs[0]);
+        setNotice(`Loaded workflow '${wf.name}' in Workflow Studio.`);
+      })
+      .catch((err: any) => setError(err?.message || 'Failed to load workflow'));
+  }, [initialWorkflowId]);
 
   const selectedNode = useMemo(
     () => store.nodes.find((n) => n.id === store.selectedNodeId) || null,
@@ -268,10 +287,28 @@ const WorkflowBuilderInner: React.FC = () => {
     setNotice('');
     try {
       const id = await ensureSavedWorkflowId();
-      const run = await api.runWorkflow(id, {}, false);
+      const inputPayload = selectedDocId ? { document_ids: [selectedDocId] } : {};
+      const run = await api.runWorkflow(id, inputPayload, false);
       store.setActiveRun(run);
-      setBottomTab(run.status === 'AWAITING_APPROVAL' ? 'output' : 'output');
+      setBottomTab('output');
       setNotice(`Workflow run ${run.id} finished with status ${run.status}.`);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteWorkflow = async () => {
+    if (!store.workflowId) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.deleteWorkflow(store.workflowId);
+      store.setMeta({ workflowId: null, name: 'Untitled Workflow' });
+      store.setActiveRun(null);
+      await loadWorkspaceData();
+      setNotice('Workflow deleted.');
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -287,6 +324,26 @@ const WorkflowBuilderInner: React.FC = () => {
       const updated = await api.approveWorkflowRun(store.activeRun.id, decision);
       store.setActiveRun(updated);
       setNotice(`Approval ${decision}d; run status is now ${updated.status}.`);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRunControl = async (action: 'cancel' | 'pause' | 'retry') => {
+    if (!store.activeRun) return;
+    setBusy(true);
+    setError('');
+    try {
+      const updated =
+        action === 'cancel'
+          ? await api.cancelWorkflowRun(store.activeRun.id)
+          : action === 'pause'
+          ? await api.pauseWorkflowRun(store.activeRun.id)
+          : await api.retryWorkflowRun(store.activeRun.id);
+      store.setActiveRun(updated);
+      setNotice(`Run ${action} executed; status is now ${updated.status}.`);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -483,14 +540,24 @@ const WorkflowBuilderInner: React.FC = () => {
               <Save className="h-3.5 w-3.5" /> Save
             </button>
             {store.workflowId && (
-              <button
-                type="button"
-                onClick={handleDuplicate}
-                title="Duplicate Workflow"
-                className="rounded-lg border border-zinc-300 dark:border-zinc-800 p-1.5 text-xs"
-              >
-                <Copy className="h-3.5 w-3.5" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleDuplicate}
+                  title="Duplicate Workflow"
+                  className="rounded-lg border border-zinc-300 dark:border-zinc-800 p-1.5 text-xs"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDeleteWorkflow}
+                  title="Delete Saved Workflow"
+                  className="rounded-lg border border-red-500/40 text-red-500 p-1.5 text-xs hover:bg-red-500/10"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -509,6 +576,21 @@ const WorkflowBuilderInner: React.FC = () => {
             >
               <Upload className="h-3.5 w-3.5" />
             </button>
+            {uploadedFiles.length > 0 && (
+              <select
+                aria-label="Input Dataset or Document"
+                value={selectedDocId}
+                onChange={(e) => setSelectedDocId(e.target.value)}
+                className="rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-2 py-1 text-xs max-w-[165px]"
+              >
+                <option value="">All/Default Input Docs</option>
+                {uploadedFiles.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.filename}
+                  </option>
+                ))}
+              </select>
+            )}
             <button
               type="button"
               onClick={handleRun}
@@ -648,6 +730,11 @@ const WorkflowBuilderInner: React.FC = () => {
                         'DataAgent',
                         'DocumentAgent',
                         'ProductivityAgent',
+                        'PlanningAgent',
+                        'VisionAgent',
+                        'WorkflowAutomationAgent',
+                        'SecurityAgent',
+                        'KnowledgeManagementAgent',
                         'ContentStrategistAgent',
                         'VerificationAgent',
                         'GeneralAssistant',
@@ -765,6 +852,86 @@ const WorkflowBuilderInner: React.FC = () => {
                 </div>
               )}
 
+              {selectedData.node_type === 'webhook_trigger' && (
+                <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 p-2 text-[10px] font-mono break-all">
+                  Endpoint: /api/workflows/{store.workflowId || '<save-workflow-first>'}/webhook
+                </div>
+              )}
+
+              {selectedData.node_type === 'loop' && (
+                <div>
+                  <label className="block text-[11px] text-zinc-500 mb-1">Loop Iterations (1–10)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={Number(selectedData.config?.iterations || 3)}
+                    onChange={(e) =>
+                      store.updateNodeData(selectedNode.id, { config: { iterations: Number(e.target.value) || 3 } })
+                    }
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-2.5 py-1 text-xs"
+                  />
+                </div>
+              )}
+
+              {selectedData.node_type === 'filter' && (
+                <div>
+                  <label className="block text-[11px] text-zinc-500 mb-1">Filter Keyword</label>
+                  <input
+                    value={String(selectedData.config?.keyword || '')}
+                    onChange={(e) =>
+                      store.updateNodeData(selectedNode.id, { config: { keyword: e.target.value } })
+                    }
+                    placeholder="Keep items matching keyword..."
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-2.5 py-1 text-xs"
+                  />
+                </div>
+              )}
+
+              {selectedData.node_type === 'delay' && (
+                <div>
+                  <label className="block text-[11px] text-zinc-500 mb-1">Delay (seconds, max 3s)</label>
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={0.1}
+                    max={3}
+                    value={Number(selectedData.config?.seconds || 0.2)}
+                    onChange={(e) =>
+                      store.updateNodeData(selectedNode.id, { config: { seconds: Number(e.target.value) || 0.2 } })
+                    }
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-2.5 py-1 text-xs"
+                  />
+                </div>
+              )}
+
+              {selectedData.node_type === 'file_generation' && (
+                <div>
+                  <label className="block text-[11px] text-zinc-500 mb-1">Output Filename (in sandbox/generated/)</label>
+                  <input
+                    value={String(selectedData.config?.filename || 'workflow_output.md')}
+                    onChange={(e) =>
+                      store.updateNodeData(selectedNode.id, { config: { filename: e.target.value } })
+                    }
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-2.5 py-1 text-xs font-mono"
+                  />
+                </div>
+              )}
+
+              {selectedData.category === 'output' && selectedData.node_type !== 'file_generation' && (
+                <div>
+                  <label className="block text-[11px] text-zinc-500 mb-1">Fallback Output Message</label>
+                  <input
+                    value={String(selectedData.config?.message || '')}
+                    onChange={(e) =>
+                      store.updateNodeData(selectedNode.id, { config: { message: e.target.value } })
+                    }
+                    placeholder="Optional default output message..."
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-2.5 py-1 text-xs"
+                  />
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={() => store.deleteNode(selectedNode.id)}
@@ -800,7 +967,41 @@ const WorkflowBuilderInner: React.FC = () => {
               </button>
             ))}
           </div>
-          {store.activeRun && <StatusBadge value={store.activeRun.status} />}
+          {store.activeRun && (
+            <div className="flex flex-wrap items-center gap-2">
+              {['PENDING', 'RUNNING', 'AWAITING_APPROVAL'].includes(store.activeRun.status) && (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleRunControl('pause')}
+                    className="rounded-md border border-zinc-300 dark:border-zinc-700 px-2 py-0.5 text-[11px] hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                  >
+                    Pause
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleRunControl('cancel')}
+                    className="rounded-md border border-red-500/40 px-2 py-0.5 text-[11px] text-red-500 hover:bg-red-500/10"
+                  >
+                    Cancel
+                  </button>
+                </>
+              )}
+              {['FAILED', 'CANCELLED', 'PAUSED'].includes(store.activeRun.status) && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleRunControl('retry')}
+                  className="rounded-md border border-violet-500/40 px-2 py-0.5 text-[11px] text-violet-400 hover:bg-violet-500/10"
+                >
+                  Retry Run
+                </button>
+              )}
+              <StatusBadge value={store.activeRun.status} />
+            </div>
+          )}
         </div>
 
         {store.activeRun?.status === 'AWAITING_APPROVAL' && (
@@ -876,8 +1077,10 @@ const WorkflowBuilderInner: React.FC = () => {
   );
 };
 
-export const WorkflowBuilderView: React.FC = () => (
+export const WorkflowBuilderView: React.FC<{ initialWorkflowId?: string | null }> = ({
+  initialWorkflowId,
+}) => (
   <ReactFlowProvider>
-    <WorkflowBuilderInner />
+    <WorkflowBuilderInner initialWorkflowId={initialWorkflowId} />
   </ReactFlowProvider>
 );

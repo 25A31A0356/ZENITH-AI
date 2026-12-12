@@ -9,6 +9,9 @@ class ResearchAgent(BaseSpecializedAgent):
         "You are the ZENITH ResearchAgent. Investigate questions using connected sources, "
         "compare evidence, flag unreliable or simulated claims, and always include citations/links."
     )
+    capabilities = ["source_retrieval", "claim_comparison", "citation_tracking", "evidence_synthesis"]
+    allowed_tools = ["web_research", "knowledge_search", "memory_lookup"]
+    permission_level = "READ"
 
     async def synthesize(
         self, ctx: AgentStepInput, tool_outputs: List[Dict[str, Any]]

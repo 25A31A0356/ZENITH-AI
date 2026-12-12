@@ -1,5 +1,5 @@
-"""AgentRouter: dispatches planned steps cleanly to the 7 modular specialized agents."""
-from typing import Any, Dict
+"""AgentRouter: dispatches planned steps cleanly across all 12+ modular specialized agents."""
+from typing import Any, Dict, List
 
 from backend.app.agents.base import AgentStepInput, BaseSpecializedAgent
 from backend.app.agents.coding import CodingAgent
@@ -14,6 +14,13 @@ from backend.app.agents.document import DocumentAgent
 from backend.app.agents.education import EducationAgent
 from backend.app.agents.productivity import ProductivityAgent
 from backend.app.agents.research import ResearchAgent
+from backend.app.agents.specialists import (
+    KnowledgeManagementAgent,
+    PlanningAgent,
+    SecurityAgent,
+    VisionAgent,
+    WorkflowAutomationAgent,
+)
 from backend.app.agents.verification import VerificationAgent
 from backend.app.db.models import AgentTask, TaskStep
 
@@ -23,12 +30,17 @@ class AgentRouter:
 
     def __init__(self) -> None:
         self._agents: Dict[str, BaseSpecializedAgent] = {
+            "PlanningAgent": PlanningAgent(),
             "ResearchAgent": ResearchAgent(),
-            "CodingAgent": CodingAgent(),
-            "EducationAgent": EducationAgent(),
             "DataAgent": DataAgent(),
             "DocumentAgent": DocumentAgent(),
+            "CodingAgent": CodingAgent(),
+            "EducationAgent": EducationAgent(),
             "ProductivityAgent": ProductivityAgent(),
+            "VisionAgent": VisionAgent(),
+            "WorkflowAutomationAgent": WorkflowAutomationAgent(),
+            "SecurityAgent": SecurityAgent(),
+            "KnowledgeManagementAgent": KnowledgeManagementAgent(),
             "VerificationAgent": VerificationAgent(),
             "ContentStrategistAgent": ContentStrategistAgent(),
             "GoogleFlowAgent": GoogleFlowAgent(),
@@ -60,11 +72,8 @@ class AgentRouter:
         )
         return await agent.run(ctx)
 
-    def list_agent_specs(self) -> list[dict[str, str]]:
-        return [
-            {"name": name, "description": agent.system_role}
-            for name, agent in self._agents.items()
-        ]
+    def list_agent_specs(self) -> List[Dict[str, Any]]:
+        return [agent.get_spec() for agent in self._agents.values()]
 
 
 agent_router = AgentRouter()

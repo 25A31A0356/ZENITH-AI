@@ -3,10 +3,11 @@ import json
 from typing import Any, Dict, List
 
 from backend.app.ai.provider import llm_gateway
+from backend.app.workflows.marketplace import MARKETPLACE_TEMPLATES
 from backend.app.workflows.validator import validate_workflow_graph
 
 
-STARTER_WORKFLOW_TEMPLATES: List[Dict[str, Any]] = [
+_BASE_TEMPLATES: List[Dict[str, Any]] = [
     {
         "id": "tpl_morning_research",
         "name": "Morning AI Research Briefing",
@@ -57,6 +58,7 @@ STARTER_WORKFLOW_TEMPLATES: List[Dict[str, Any]] = [
     {
         "id": "tpl_conditional_triage",
         "name": "Conditional Knowledge & Alert Workflow",
+        "category": "Logic",
         "description": "Search knowledge base, evaluate match condition, and route to report or alert.",
         "trigger_type": "manual",
         "ai_rationale": "Demonstrates conditional If/Else routing over retrieved knowledge chunks.",
@@ -75,6 +77,8 @@ STARTER_WORKFLOW_TEMPLATES: List[Dict[str, Any]] = [
         ],
     },
 ]
+
+STARTER_WORKFLOW_TEMPLATES: List[Dict[str, Any]] = _BASE_TEMPLATES + MARKETPLACE_TEMPLATES
 
 
 async def generate_workflow_from_prompt(
@@ -180,20 +184,46 @@ async def generate_workflow_from_prompt(
         ]
         name = f"Productivity Planner: {clean[:45]}"
         rationale = "Selected Calendar + Memory/Deadlines in parallel -> ProductivityAgent -> Summary Notification."
-    elif any(k in lower for k in ("csv", "excel", "dataset", "analyze", "graph", "chart")):
+    elif any(k in lower for k in ("pdf", "docx", "document", "contract", "invoice")) and not any(
+        k in lower for k in ("csv", "excel", "spreadsheet", "dataset")
+    ):
         nodes = [
-            {"id": "n1", "category": "trigger", "node_type": "manual_trigger", "label": "Data Input Trigger", "position": {"x": 60, "y": 140}, "config": {}},
-            {"id": "n2", "category": "data", "node_type": "tool_action", "label": "Analyze Dataset", "position": {"x": 320, "y": 140}, "config": {"tool_id": "data_analyzer", "goal": clean, "permission_level": "READ"}},
-            {"id": "n3", "category": "ai", "node_type": "ai_agent", "label": "Verify & Interpret Metrics", "position": {"x": 580, "y": 140}, "config": {"agent_name": "DataAgent", "prompt": clean, "permission_level": "READ"}},
-            {"id": "n4", "category": "output", "node_type": "output_report", "label": "Analytics Report", "position": {"x": 840, "y": 140}, "config": {"format": "markdown"}},
+            {"id": "n1", "category": "trigger", "node_type": "manual_trigger", "label": "Receive Document", "position": {"x": 50, "y": 140}, "config": {}},
+            {"id": "n2", "category": "data", "node_type": "tool_action", "label": "Extract Text, Tables & Security Scan", "position": {"x": 290, "y": 140}, "config": {"tool_id": "file_processor", "goal": clean, "permission_level": "READ"}},
+            {"id": "n3", "category": "ai", "node_type": "ai_agent", "label": "Summarize & Extract Evidence", "position": {"x": 550, "y": 140}, "config": {"agent_name": "DocumentAgent", "prompt": clean, "permission_level": "READ"}},
+            {"id": "n4", "category": "logic", "node_type": "verification", "label": "Verify Evidence & Claims", "position": {"x": 800, "y": 140}, "config": {}},
+            {"id": "n5", "category": "output", "node_type": "file_generation", "label": "Save Document Report", "position": {"x": 1040, "y": 140}, "config": {"filename": "document_analysis_report.md", "format": "markdown"}},
+            {"id": "n6", "category": "output", "node_type": "end", "label": "End Workflow", "position": {"x": 1270, "y": 140}, "config": {}},
         ]
         edges = [
             {"id": "e1", "source": "n1", "target": "n2"},
             {"id": "e2", "source": "n2", "target": "n3"},
             {"id": "e3", "source": "n3", "target": "n4"},
+            {"id": "e4", "source": "n4", "target": "n5"},
+            {"id": "e5", "source": "n5", "target": "n6"},
+        ]
+        name = f"Document Workflow: {clean[:42]}"
+        rationale = "Selected File Processor (with injection scan) -> DocumentAgent synthesis -> Verification -> Saved Report -> End."
+    elif any(k in lower for k in ("csv", "excel", "dataset", "analyze", "graph", "chart", "duplicate", "clean")):
+        nodes = [
+            {"id": "n1", "category": "trigger", "node_type": "manual_trigger", "label": "Receive Dataset", "position": {"x": 40, "y": 140}, "config": {}},
+            {"id": "n2", "category": "data", "node_type": "tool_action", "label": "Validate, Clean & Profile", "position": {"x": 270, "y": 140}, "config": {"tool_id": "data_analyzer", "goal": clean, "permission_level": "READ"}},
+            {"id": "n3", "category": "ai", "node_type": "ai_agent", "label": "Detect Anomalies & Trends", "position": {"x": 510, "y": 80}, "config": {"agent_name": "DataAgent", "prompt": clean, "permission_level": "READ"}},
+            {"id": "n4", "category": "ai", "node_type": "ai_agent", "label": "Compile Analytical Report", "position": {"x": 510, "y": 210}, "config": {"agent_name": "DocumentAgent", "prompt": clean, "permission_level": "READ"}},
+            {"id": "n5", "category": "logic", "node_type": "verification", "label": "Verify Calculations", "position": {"x": 760, "y": 140}, "config": {}},
+            {"id": "n6", "category": "output", "node_type": "file_generation", "label": "Generate Report File", "position": {"x": 1000, "y": 140}, "config": {"filename": "analytics_report.md", "format": "markdown"}},
+            {"id": "n7", "category": "output", "node_type": "end", "label": "End Workflow", "position": {"x": 1240, "y": 140}, "config": {}},
+        ]
+        edges = [
+            {"id": "e1", "source": "n1", "target": "n2"},
+            {"id": "e2", "source": "n2", "target": "n3"},
+            {"id": "e3", "source": "n3", "target": "n4"},
+            {"id": "e4", "source": "n4", "target": "n5"},
+            {"id": "e5", "source": "n5", "target": "n6"},
+            {"id": "e6", "source": "n6", "target": "n7"},
         ]
         name = f"Data Pipeline: {clean[:45]}"
-        rationale = "Selected Data Analyzer -> DataAgent statistical verification -> Report Output."
+        rationale = "Selected Receive Dataset -> Clean & Profile (Data Analyzer) -> DataAgent -> DocumentAgent Report -> Verification Gate -> File Output -> End."
     else:
         nodes = [
             {"id": "n1", "category": "trigger", "node_type": "schedule_trigger" if is_scheduled else "manual_trigger", "label": "Start Trigger", "position": {"x": 80, "y": 140}, "config": {"schedule_cron": cron_expr, "schedule_interval_minutes": interval_mins}},

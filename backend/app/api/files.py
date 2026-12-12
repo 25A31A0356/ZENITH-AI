@@ -38,6 +38,8 @@ async def upload_file(
         )
 
     raw_bytes = await file.read()
+    if len(raw_bytes) == 0:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty (0 bytes).")
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
     if len(raw_bytes) > max_bytes:
         raise HTTPException(
@@ -51,7 +53,17 @@ async def upload_file(
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(raw_bytes)
 
-    extracted_text, summary, metadata = extract_document_content(dest)
+    try:
+        extracted_text, summary, metadata = extract_document_content(dest)
+    except Exception as exc:
+        try:
+            dest.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise HTTPException(
+            status_code=400,
+            detail=f"Could not parse '{safe_name}' ({ext}): {exc}",
+        )
     warnings = scan_prompt_injection(extracted_text)
 
     doc = UploadedDocument(
